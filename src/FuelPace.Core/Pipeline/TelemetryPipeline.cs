@@ -245,7 +245,8 @@ public sealed class TelemetryPipeline : ILapSink
         LapObserver?.OnLapCompleted(in lap);
         if (!lap.Stats.EndObserved) return; // the lap in progress emitted by Flush is not a "last lap"
         _stint.OnLapCompleted(in lap);
-        _lastLapL = lap.FuelUsedL;
+        // Feedback 2026-11-28: a lap with a reset (driver swap, tow, out of world) has no meaningful fuel use: "—" in ULT.
+        _lastLapL = (lap.Reasons & LapReasons.Reset) != 0 ? double.NaN : lap.FuelUsedL;
         _lastLapInvalid = lap.Reasons != LapReasons.None;
         _lastLapTimeS = lap.TimeS;
     }

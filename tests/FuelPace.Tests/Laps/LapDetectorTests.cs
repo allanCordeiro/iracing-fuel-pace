@@ -196,6 +196,31 @@ public class LapDetectorTests
     }
 
     [Fact]
+    public void Leaving_the_car_does_not_count_the_tank_as_fuel_used()
+    {
+        // Feedback 2026-11-28 (12 h team race): on the frame the driver leaves the car iRacing reads FuelLevel = 0 with
+        // IsOnTrack = false (seen in the 2026-11-20 Monza recording); that drop was summed as fuel burnt (110 L lap).
+        var frames = new LapSim().Run(2, endPct: 0.4).ToList();
+        var last = frames[^1];
+        for (int i = 1; i <= 120; i++)
+        {
+            var off = last;
+            off.SessionTime = last.SessionTime + i / 60.0;
+            off.FuelLevel = 0;
+            off.IsOnTrack = false;
+            off.IsReplayPlaying = true;
+            off.LapDistPct = 0;
+            off.Lap = 0;
+            off.Speed = 0;
+            frames.Add(off);
+        }
+        var sink = Drive(frames, flush: true);
+
+        var lap = sink.Laps[^1];
+        Assert.Equal(2.4 * LapSim.FuelCurve(0.4), lap.FuelUsedL, 0.005);
+    }
+
+    [Fact]
     public void Flush_resolves_pending_lap_by_timeout()
     {
         // Ends right at the line: lap 2 is still waiting for its official time.
