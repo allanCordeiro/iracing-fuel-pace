@@ -36,6 +36,9 @@ public sealed partial class AgentHost : IDisposable
 {
     public const int HotkeyToggleEdit = 1, HotkeyToggleVisible = 2, HotkeyDebugMark = 3;
 
+    /// <summary>PRD v3.1 §7.2: the page and stint commands.</summary>
+    public const int HotkeyTogglePage = 4, HotkeyStintPlus = 5, HotkeyStintMinus = 6, HotkeyStintAuto = 7;
+
     internal const string FullscreenText =
         "O iRacing está em tela cheia exclusiva: o overlay não aparece por cima do jogo. Use o modo janela sem borda (borderless).";
 
@@ -191,6 +194,7 @@ public sealed partial class AgentHost : IDisposable
         _profiles = new ProfileStore(_o.AppDataRoot, _log);
         _io = new BackgroundWorkQueue("FuelPace.IO", _log) { OnError = e => _log.Exception("io", e) };
         _pipeline = new TelemetryPipeline(settings.Strategy, _clock, _profiles, _io, _log, settings.ToGlanceConfig());
+        _pipeline.SetStopsConfig(settings.ToStopsConfig());
         _pipeline.CaptureCompleted += OnCaptureCompleted;
         _pipeline.CaptureLapRecorded += OnCaptureLap;
         _scheduler = new RenderScheduler(_pipeline.Overlay, _ui, Render, _clock);
@@ -457,6 +461,10 @@ public sealed partial class AgentHost : IDisposable
         Register(HotkeyToggleEdit, h.ToggleEdit);
         Register(HotkeyToggleVisible, h.ToggleVisible);
         if (_debugMode) Register(HotkeyDebugMark, h.DebugMark);
+        RegisterV31(HotkeyTogglePage, h.TogglePage);
+        RegisterV31(HotkeyStintPlus, h.StintPlus);
+        RegisterV31(HotkeyStintMinus, h.StintMinus);
+        RegisterV31(HotkeyStintAuto, h.StintAuto);
         _hotkeyFailures = [.. failures];
         if (failures.Count > 0 && !_hotkeysNotified)
         {
@@ -479,6 +487,14 @@ public sealed partial class AgentHost : IDisposable
             failures.Add(text);
             _log.Text(DiagLevel.Warn, "input", $"hotkey {text} not registered (in use by another program?)");
         }
+
+        // Wave 0: the arrow keys of the defaults (Ctrl+Shift+Up/Down) need the key names front D adds to Hotkey.TryParse.
+        // Until then a text the parser does not know is only logged: not a failure the tray or the Settings window reports.
+        void RegisterV31(int id, string text)
+        {
+            if (Hotkey.TryParse(text, out _)) Register(id, text);
+            else _log.Text(DiagLevel.Info, "input", $"hotkey {text} not registered (key not supported yet)");
+        }
     }
 
     private void OnHotkeyPressed(int id) => OnUi(() =>
@@ -489,6 +505,11 @@ public sealed partial class AgentHost : IDisposable
             case HotkeyToggleEdit: SetEditMode(!_editMode); break;
             case HotkeyToggleVisible: ToggleVisible(); break;
             case HotkeyDebugMark when _debugMode: InsertMark(); break;
+            // PRD v3.1 §7.2 (front C: CommandRouter → PageController / TelemetryPipeline.RequestStintAdjust / RequestStintAuto)
+            case HotkeyTogglePage: break;
+            case HotkeyStintPlus: break;
+            case HotkeyStintMinus: break;
+            case HotkeyStintAuto: break;
         }
     });
 
@@ -643,6 +664,8 @@ public sealed partial class AgentHost : IDisposable
         if (next.Strategy != prev.Strategy) _pipeline.SetConfig(next.Strategy);
         var glance = next.ToGlanceConfig();
         if (glance != prev.ToGlanceConfig()) _pipeline.SetGlanceConfig(in glance); // the dirty flag of the next ticks
+        var stops = next.ToStopsConfig();
+        if (stops != prev.ToStopsConfig()) _pipeline.SetStopsConfig(stops);
         if (next.StartWithWindows != prev.StartWithWindows)
         {
             try { _sys.SetAutostart(next.StartWithWindows); }

@@ -85,6 +85,7 @@ public static class GlancePreviews
             LapProj = 2.38f, LapLast = 2.39f, LapAvg = 2.37f, ShowAvg = true,
             Fuel = 74.0f, LapsPossible = 31, LapsRemaining = 32, TargetLabel = TargetLabel.Alvo, Target = 2.30f, FeasibleMin = float.NaN,
             MinutesPossible = -1, LastLapTimeS = 79.51f, MeanLapTimeS = 80.14f, BaselineLapTimeS = 80.12f,
+            BoxIn = float.NaN, PlusOneSave = float.NaN,
         };
         var blue = red with
         {
@@ -103,9 +104,10 @@ public static class GlancePreviews
             Mode = GlanceMode.Compact, Decision = DecisionKind.None, DecisionValue = float.NaN, ComplementSec = float.NaN, BarSteps = 20,
             BarMarkerQ = GlanceView.BarAbsent, BarGhostQ = GlanceView.BarAbsent,
             LapProj = 2.91f, LapLast = 2.91f, LapAvg = 2.92f, ShowAvg = true,
-            Fuel = 74.0f, LapsPossible = 25, LapsRemaining = -1, Target = float.NaN, FeasibleMin = float.NaN, MinutesPossible = 45,
+            Fuel = 74.0f, LapsPossible = 25, LapsRemaining = float.NaN, Target = float.NaN, FeasibleMin = float.NaN, MinutesPossible = 45,
             Pills = StatusPills.Rec, RecValid = 4, RecTotal = 9,
             LastLapTimeS = float.NaN, MeanLapTimeS = float.NaN, BaselineLapTimeS = float.NaN,
+            BoxIn = float.NaN, PlusOneSave = float.NaN,
         };
         // in the box (PRD v3 §6.5): from the builder, as the app draws it
         var inactiveInput = InactiveInput;

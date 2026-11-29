@@ -39,18 +39,20 @@ public static class GlanceViewBuilder
             LapProj = F(R2(s.LapProjectionL)), LapLast = F(R2(s.LastLapL)), LapAvg = F(R2(s.MeanL)),
             LapLastInvalid = s.LastLapInvalid, LapAvgFromBaseline = s.MeanFromBaseline, ShowAvg = cfg.ShowAvg,
             Fuel = F(R1(c)),
-            LapsPossible = -1, LapsRemaining = Cap(Ceil(lr)),
+            LapsPossible = float.NaN, LapsRemaining = Laps(Cap(Ceil(lr))),
             IsStint = s.IsStintMode, IsEstimate = s.TargetIsEstimate,
             TargetLabel = TargetLabel.None, Target = float.NaN, FeasibleMin = float.NaN,
             MinutesPossible = -1,
             RecValid = (short)s.RecValid, RecTotal = (short)s.RecTotal,
             LastLapTimeS = F(R2(s.LastLapTimeS)), MeanLapTimeS = F(R2(s.MeanLapTimeS)), BaselineLapTimeS = F(R2(s.BaselineLapTimeS)),
+            // PRD v3.1 §5 (front B): the stops-mode fields stay at "none" until the builder learns them.
+            IsStops = false, BoxIn = float.NaN, Box = BoxLevel.None, PlusOneSave = float.NaN,
         };
 
         // Below the reserve with a known mean the fuel gives 0 laps, which says more than "—"; an unknown mean or fuel stays -1.
         double possible = Math.Floor((c - res) / s.MeanL);
         if (s.MeanL > 0 && !double.IsNaN(possible) && !double.IsInfinity(possible))
-            v.LapsPossible = (short)Math.Clamp(possible, 0, CountCap);
+            v.LapsPossible = (float)Math.Clamp(possible, 0, CountCap);
 
         if (s.Recording) v.Pills |= StatusPills.Rec;
         if (s.BopMismatch) v.Pills |= StatusPills.BopMismatch;
@@ -144,6 +146,9 @@ public static class GlanceViewBuilder
     static double Ceil(double lr) => double.IsNaN(lr) || double.IsInfinity(lr) ? -1 : Math.Ceiling(Math.Round(lr, 6));
 
     static short Cap(double x) => double.IsNaN(x) || x < 0 ? (short)-1 : (short)Math.Min(x, CountCap);
+
+    /// <summary>A capped lap count as the float the view carries: -1 ("—") becomes NaN.</summary>
+    static float Laps(short n) => n < 0 ? float.NaN : n;
 
     static double First(double a, double b, double c) => !double.IsNaN(a) ? a : !double.IsNaN(b) ? b : c;
 }

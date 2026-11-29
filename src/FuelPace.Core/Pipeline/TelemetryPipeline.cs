@@ -15,7 +15,8 @@ namespace FuelPace.Core.Pipeline;
 /// <see cref="StrategyEvery"/>th frame (10 Hz) followed by the v3 <see cref="GlanceViewBuilder"/> (PRD v3 §8.4), capture
 /// start/stop and profile persistence. <see cref="Tick"/> runs on the telemetry thread and allocates nothing while no capture
 /// starts or stops. <see cref="OnLayout"/>, <see cref="OnSessionContext"/>, <see cref="SetConfig"/>,
-/// <see cref="SetGlanceConfig"/> and the capture requests may come from any thread; they swap references the next tick picks up.
+/// <see cref="SetGlanceConfig"/>, <see cref="SetStopsConfig"/>, the capture requests and the stint commands may come from
+/// any thread; they swap references (or set request flags) the next tick picks up.
 /// </summary>
 public sealed class TelemetryPipeline : ILapSink
 {
@@ -33,6 +34,8 @@ public sealed class TelemetryPipeline : ILapSink
     private readonly CaptureSession _capture;
     private readonly StintTracker _stint;
     private readonly LeaderPaceTracker _leader;
+    private readonly StintPlanner _planner = new();
+    private readonly PitLearner _pitLearner = new();
     private SignalHysteresis _hysteresis;
     private TimedLapsHold _lapsHold;
     // Feedback 2026-11-14: my lap count when the checkered flag came out (session _checkeredSession), or -1 for none yet.
@@ -47,6 +50,9 @@ public sealed class TelemetryPipeline : ILapSink
     private VarLayout? _layout;
     private int _request;
     private volatile bool _captureActive;
+    private StopsConfig _stopsCfg = new();
+    /// <summary>DP5: the net ±1 laps asked since the last strategy run, and a pending "X back to auto" (0/1).</summary>
+    private int _stintDelta, _stintAuto;
 
     // Telemetry thread only.
     private StrategyConfig _cfg;
@@ -165,6 +171,30 @@ public sealed class TelemetryPipeline : ILapSink
     /// <summary>Takes effect on the next strategy run (PRD v3 §8.4); the engine is not affected.</summary>
     public void SetGlanceConfig(in GlanceConfig cfg) => Volatile.Write(ref _glance, new GlanceBox(cfg));
 
+    /// <summary>PRD v3.1 §8: the stops-mode settings the next strategy run uses.</summary>
+    public StopsConfig StopsConfig => Volatile.Read(ref _stopsCfg);
+
+    /// <summary>Takes effect on the next strategy run.</summary>
+    public void SetStopsConfig(StopsConfig cfg) => Volatile.Write(ref _stopsCfg, cfg);
+
+    /// <summary>DP5 / PRD v3.1 §7.2: +1 / −1 lap on the box lap X, applied by the next strategy run. Any thread; requests
+    /// add up until then.</summary>
+    public void RequestStintAdjust(int delta)
+    {
+        if (delta != 0) Interlocked.Add(ref _stintDelta, delta);
+    }
+
+    /// <summary>DP5: X back to the automatic value on the next strategy run; drops the ±1 asked before it. Any thread.</summary>
+    public void RequestStintAuto()
+    {
+        // The delta first: a ±1 asked after this call survives it (the run applies "auto", then the delta).
+        Interlocked.Exchange(ref _stintDelta, 0);
+        Volatile.Write(ref _stintAuto, 1);
+    }
+
+    /// <summary>The stint commands not yet taken by a strategy run (tests).</summary>
+    internal (int Delta, bool Auto) PendingStintRequests => (Volatile.Read(ref _stintDelta), Volatile.Read(ref _stintAuto) != 0);
+
     /// <summary>Starts a capture on the next tick that has a session context. The last request wins.</summary>
     public void RequestCaptureStart() => Volatile.Write(ref _request, StartRequest);
 
@@ -204,6 +234,9 @@ public sealed class TelemetryPipeline : ILapSink
             _hasSessionNum = true;
         }
         _stint.Update(in f);
+        // PRD v3.1 §9 (front E): pit entry and pit loss, learned every frame and saved off the telemetry thread.
+        _pitLearner.Update(in f, Positive(_stint.MeanLapS, ctx?.Baseline?.LapMeanS ?? double.NaN));
+        if (_pitLearner.TryTake(out var pitEntryPct, out var pitLossSec)) SaveLearned(ctx, pitEntryPct, pitLossSec);
         var layout = Volatile.Read(ref _layout);
         if (layout?.HasCarIdx ?? f.HasCarIdx) _leader.Update(in f);
 
@@ -229,6 +262,8 @@ public sealed class TelemetryPipeline : ILapSink
     {
         _stint.Reset();
         _leader.Reset();
+        _planner.Reset();
+        _pitLearner.Reset();
         _lastLapL = _lastLapTimeS = double.NaN;
         _lastLapInvalid = false;
     }
@@ -308,13 +343,82 @@ public sealed class TelemetryPipeline : ILapSink
             RecValid = recording ? _capture.ValidCount : 0,
             RecTotal = recording ? _capture.TotalCount : 0,
             Race = RaceOf(session, f.SessionLapsRemainEx),
+            // DP1: the stops planner's L_rest; none until front A wires engine call 2 (DP2).
+            LapsRemainingOverride = double.NaN,
         };
 
+        // ---- PRD v3.1 stops mode (front A). DP5: the stint commands are taken here, once per strategy run.
+        var stopsCfg = Volatile.Read(ref _stopsCfg);
+        TakeStintCommands();
+
+        // Front A (DP2): with CFG-V31-01 automatic and cfg.Mode == Auto this single call becomes call 1 (to the flag, a
+        // fresh SignalHysteresis and the real _lapsHold) and the displayed call 2 (the real _hysteresis, a copy of
+        // _lapsHold, LapsRemainingOverride = Lr_stint in stops mode), with the planner between them.
         var s = FuelStrategyEngine.Compute(in input, baseline, cfg, ref _hysteresis, ref _lapsHold);
+
+        double usableTank = UsableTank(ctx, stopsCfg, cfg.ReserveL);
+        var plan = new PlannerInput
+        {
+            SessionTime = f.SessionTime, FuelL = f.FuelLevel, ReserveL = cfg.ReserveL, LapDistPct = f.LapDistPct,
+            PlanMeanL = s.MeanL, // DP3 (front A): the current stint, else the previous one, else the baseline
+            FeasibleMinL = s.FeasibleMinL, UsableTankL = usableTank,
+            PitEntryPct = ctx?.Profile?.PitEntryPct ?? double.NaN,
+            RefL = FirstKnown(s.LapProjectionL, s.LastLapL, s.MeanL),
+            Lap = f.Lap,
+            FlagRawState = s.State, ShownState = s.State, // front A: call 1's raw state, call 2's shown state
+            Enabled = stopsCfg.Auto && cfg.Mode == LapsMode.Auto,
+            Inactive = input.Inactive, OnPitRoad = f.OnPitRoad,
+            // front A: refuel on pit road (> 0.05 L), the line crossing and the race start
+        };
+        var stops = StopsState.None;
+        _planner.Update(in plan, ref stops);
+        var outlookIn = new OutlookInput
+        {
+            FuelL = f.FuelLevel, ReserveL = cfg.ReserveL, UsableTankL = usableTank,
+            LapsToFlag = s.LapsRemaining, // front A: call 1's Lr (DP4: the last one outside INATIVO)
+            MeanL = plan.PlanMeanL, LapDistPct = f.LapDistPct, FeasibleMinL = s.FeasibleMinL, FuelVsTimeB = s.FuelVsTimeB,
+            PitLossS = ctx?.Profile?.PitLossSec ?? double.NaN, SplashMarginLaps = stopsCfg.SplashMarginLaps,
+            FreeTankAtBoxL = double.NaN, // front A
+            IsEstimate = s.TargetIsEstimate,
+            Stints = StintHistory.None, // front A: the per-stint means of this session
+        };
+        stops.Outlook = RaceOutlookCalculator.Compute(in outlookIn);
+        stops.OnPitRoad = f.OnPitRoad;
+        stops.Caution = input.Caution;
+        s.Stops = stops;
+
         var view = GlanceViewBuilder.Build(in s, in Volatile.Read(ref _glance).Value);
+        var raceView = RaceViewBuilder.Build(in s);
         long versionBefore = Overlay.Version;
-        Overlay.Publish(in s, in view);
+        Overlay.Publish(in s, in view, in raceView);
         EmitStrategyDiagnostics(in input, in s, baseline, cfg, versionBefore);
+    }
+
+    /// <summary>DP5: hands the pending stint commands to the planner ("auto" first, then the net ±1 asked after it).</summary>
+    private void TakeStintCommands()
+    {
+        if (Volatile.Read(ref _stintAuto) != 0 && Interlocked.Exchange(ref _stintAuto, 0) != 0) _planner.BackToAuto();
+        if (Volatile.Read(ref _stintDelta) == 0) return;
+        int delta = Interlocked.Exchange(ref _stintDelta, 0);
+        if (delta != 0) _planner.Adjust(delta);
+    }
+
+    /// <summary>PRD v3.1 §4.2: U = cap − res, with the manual tank of CFG-V31-05 when set; NaN when the tank is unknown
+    /// (Review Focus 4: no stops mode, "—" on page 2).</summary>
+    private static double UsableTank(SessionContext? ctx, StopsConfig stops, double reserveL)
+    {
+        double cap = double.IsNaN(stops.TankOverrideL) ? ctx?.Info.TankCapacityL ?? double.NaN : stops.TankOverrideL;
+        return cap > 0 && cap - reserveL > 0 ? cap - reserveL : double.NaN;
+    }
+
+    /// <summary>PRD v3.1 §9 (front E): the learned pit values go to the profile on the I/O thread. Rare (once per stop),
+    /// so the closure is fine; a value learned before the session info arrived is dropped.</summary>
+    private void SaveLearned(SessionContext? ctx, double? pitEntryPct, double? pitLossSec)
+    {
+        if (ctx is null || _store is not { } store || _io is not { } io) return;
+        string key = ctx.ProfileKey;
+        if (!io.Enqueue(() => store.UpdateLearned(key, pitEntryPct, pitLossSec)))
+            _log.Text(DiagLevel.Error, "storage", "learned pit values not saved: I/O queue disposed");
     }
 
     /// <summary>

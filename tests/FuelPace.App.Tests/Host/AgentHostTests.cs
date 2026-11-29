@@ -245,6 +245,28 @@ public sealed class AgentHostTests
         Assert.Equal(RaceInfo.ProfileKey, s.ProfileKey);
     }
 
+    [Fact] // PRD v3.1 Wave 0: the page and stint hotkeys; the arrows wait for front D's parser without a failure report
+    public async Task V31_hotkeys_are_registered_and_the_stops_config_reaches_the_pipeline()
+    {
+        using var rig = new HostRig();
+        var settings = new AppSettings();
+        settings.Stops.Mode = StopsMode.Off;
+        rig.WriteSettings(settings);
+        rig.Start();
+
+        Assert.Equal(Parse(HotkeySettings.DefaultTogglePage), rig.Hotkeys.Registered[AgentHost.HotkeyTogglePage]);
+        Assert.Equal(Parse(HotkeySettings.DefaultStintAuto), rig.Hotkeys.Registered[AgentHost.HotkeyStintAuto]);
+        Assert.Empty(rig.Tray.Notifications);
+        Assert.DoesNotContain(rig.Events("HotkeyRegistered"), e => Int(e, "ok") == 0);
+        Assert.Equal(new StopsConfig { Auto = false }, rig.Host.Pipeline.StopsConfig);
+
+        var probe = await rig.ConnectAsync();
+        var snap = await probe.SendAndSync(new GetSnapshot());
+        Assert.Empty(snap.HotkeyFailures);
+        await probe.SendAndSync(new UpdateSettings(snap.Settings with { Stops = snap.Settings.Stops with { SplashMarginLaps = 2 } }));
+        Assert.Equal(new StopsConfig { Auto = false, SplashMarginLaps = 2 }, rig.Host.Pipeline.StopsConfig);
+    }
+
     [Fact] // Review Focus 2
     public async Task Hotkey_failure_is_reported_once_and_app_continues()
     {
@@ -455,7 +477,7 @@ public sealed class AgentHostTests
         File.Copy(RepoFile("tests", "fixtures", "settings", "v1-real.json"), rig.SettingsPath);
         rig.Start();
         var line = Assert.Single(SettingsLines(rig, "info"), l => l.GetProperty("msg").GetString()!.Contains("migrated"));
-        Assert.Equal("settings.json migrated from schema 1 to 2", line.GetProperty("msg").GetString());
+        Assert.Equal("settings.json migrated from schema 1 to 3", line.GetProperty("msg").GetString());
     }
 
     [Fact] // front D carry-over: Program.cs loads (and migrates) before the host exists; that load reaches the log
@@ -469,7 +491,7 @@ public sealed class AgentHostTests
         rig.Options = rig.Options with { EarlierSettingsLoad = SettingsLoadReport.Of(early) };
         rig.Start();
         var line = Assert.Single(SettingsLines(rig, "info"), l => l.GetProperty("msg").GetString()!.Contains("migrated"));
-        Assert.Equal("settings.json migrated from schema 1 to 2", line.GetProperty("msg").GetString());
+        Assert.Equal("settings.json migrated from schema 1 to 3", line.GetProperty("msg").GetString());
         Assert.Equal(AppSettings.CurrentSchemaVersion, rig.Host.Settings.SchemaVersion);
     }
 

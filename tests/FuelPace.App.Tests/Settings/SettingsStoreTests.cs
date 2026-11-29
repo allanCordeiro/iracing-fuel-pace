@@ -1,3 +1,4 @@
+using FuelPace.App.Host;
 using FuelPace.App.Settings;
 using FuelPace.Core.Strategy;
 
@@ -27,7 +28,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(0.20, s.Overlay.DeltaBarScaleLpl);
         Assert.Equal(RedComplement.Pct, s.Overlay.RedComplement);
         Assert.True(s.Overlay.ShowAvgInSupport);
-        Assert.Equal(2, s.SchemaVersion);
+        Assert.Equal(3, s.SchemaVersion);
         Assert.False(s.Overlay.ShowPaceLine);
         Assert.True(s.Overlay.AutoHide);
         Assert.Equal("Ctrl+Shift+F", s.Hotkeys.ToggleEdit);
@@ -213,7 +214,7 @@ public sealed class SettingsStoreTests : IDisposable
         var text = File.ReadAllText(SettingsPath);
         Assert.Contains("\"renderBackend\": \"auto\"", text);
         Assert.Contains("\"mode\": \"auto\"", text);
-        Assert.Contains("\"schemaVersion\": 2", text);
+        Assert.Contains("\"schemaVersion\": 3", text);
         Assert.Contains("\"meanWindow\": 5", text);
     }
 
@@ -245,7 +246,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(1, store.LastLoadMigratedFrom);
         Assert.False(store.LastLoadWasCorrupt);
         Assert.False(store.LastLoadWasFallback);
-        Assert.Equal(2, s.SchemaVersion);
+        Assert.Equal(3, s.SchemaVersion);
         Assert.Equal(@"\\.\DISPLAY1", s.Overlay.MonitorDeviceName);
         Assert.Equal(1804, s.Overlay.OffsetX);
         Assert.Equal(900, s.Overlay.OffsetY);
@@ -264,7 +265,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.True(s.Overlay.ShowAvgInSupport);
 
         var text = File.ReadAllText(SettingsPath);
-        Assert.Contains("\"schemaVersion\": 2", text);
+        Assert.Contains("\"schemaVersion\": 3", text);
         Assert.Contains("\"showDeltaBar\": true", text);
         Assert.Contains("\"deltaBarScaleLpl\": 0.2", text);
         Assert.Contains("\"redComplement\": \"pct\"", text);
@@ -296,18 +297,18 @@ public sealed class SettingsStoreTests : IDisposable
         var store = new SettingsStore(_dir);
         Assert.Equal(1.4, store.Load().Overlay.Scale);
         Assert.NotNull(store.LastLoadMigratedFrom);
-        Assert.Contains("\"schemaVersion\": 2", File.ReadAllText(SettingsPath));
+        Assert.Contains("\"schemaVersion\": 3", File.ReadAllText(SettingsPath));
     }
 
     [Fact]
     public void A_newer_schema_is_read_as_is_and_never_rewritten()
     {
-        const string json = """{"schemaVersion":3,"overlay":{"scale":1.4,"futureField":7},"future":{"x":1}}""";
+        const string json = """{"schemaVersion":4,"overlay":{"scale":1.4,"futureField":7},"future":{"x":1}}""";
         File.WriteAllText(SettingsPath, json);
         var store = new SettingsStore(_dir);
         var s = store.Load();
         Assert.Equal(1.4, s.Overlay.Scale);
-        Assert.Equal(3, s.SchemaVersion);
+        Assert.Equal(4, s.SchemaVersion);
         Assert.Null(store.LastLoadMigratedFrom);
         Assert.Equal(json, File.ReadAllText(SettingsPath));
     }
@@ -378,12 +379,77 @@ public sealed class SettingsStoreTests : IDisposable
 
         var s = store.Load();
 
-        Assert.Equal(2, s.SchemaVersion);
+        Assert.Equal(3, s.SchemaVersion);
         Assert.Equal(1, store.LastLoadMigratedFrom);
         Assert.Equal(1804, s.Overlay.OffsetX);
         Assert.Equal(1.66, s.Overlay.Scale);
         Assert.True(s.Overlay.ShowDeltaBar);
         Assert.Equal(original, File.ReadAllBytes(SettingsPath));
+        Assert.False(File.Exists(SettingsPath + ".corrupt"));
+    }
+
+    // ---- PRD v3.1 §8 (Wave 0 contract: defaults, round trip; front D owns the ranges and the v2 → v3 migration)
+
+    [Fact]
+    public void V31_defaults()
+    {
+        var s = new SettingsStore(_dir).Load();
+        Assert.Equal(new StopsSettings(), s.Stops);
+        Assert.Equal((StopsMode.Auto, true, true, 1.0), (s.Stops.Mode, s.Stops.AutoPageOnPit, s.Stops.AutoPageOnCaution, s.Stops.SplashMarginLaps));
+        Assert.Equal((TankMode.Auto, 100.0, 3.0, 1.0), (s.Stops.Tank, s.Stops.TankManualL, s.Stops.BoxAmberLaps, s.Stops.BoxRedLaps));
+        Assert.Empty(s.WheelButtons);
+        // Ctrl+Shift+Up/Down: the key names front D adds; the normalization keeps the defaults meanwhile
+        Assert.Equal(("Ctrl+Shift+P", "Ctrl+Shift+Up", "Ctrl+Shift+Down", "Ctrl+Shift+0"),
+            (s.Hotkeys.TogglePage, s.Hotkeys.StintPlus, s.Hotkeys.StintMinus, s.Hotkeys.StintAuto));
+        Assert.Equal(new StopsConfig(), s.ToStopsConfig());
+        Assert.Equal((3.0, 1.0), (s.ToGlanceConfig().BoxAmberLaps, s.ToGlanceConfig().BoxRedLaps));
+    }
+
+    [Fact]
+    public void V31_settings_round_trip_with_value_equality()
+    {
+        var store = new SettingsStore(_dir);
+        var dev = new Guid("6f1d2b61-d5a0-11cf-bfc7-444553540000");
+        var s = new AppSettings
+        {
+            Stops = new StopsSettings { Mode = StopsMode.Off, Tank = TankMode.Manual, TankManualL = 120, BoxAmberLaps = 4 },
+            WheelButtons = [new WheelBindingSettings { Command = OverlayCommand.StintPlus, Device = dev, Button = 7 }],
+            Hotkeys = new HotkeySettings { TogglePage = "Ctrl+Alt+P" },
+        };
+        store.Save(s);
+        var text = File.ReadAllText(SettingsPath);
+        Assert.Contains("\"mode\": \"off\"", text);
+        Assert.Contains("\"tank\": \"manual\"", text);
+        Assert.Contains("\"command\": \"stintPlus\"", text);
+        var back = store.Load();
+        Assert.Null(store.LastLoadMigratedFrom);
+        Assert.Equal(s.Normalize(), back);
+        Assert.Equal(new StopsConfig { Auto = false, TankOverrideL = 120, BoxAmberLaps = 4 }, back.ToStopsConfig());
+        Assert.NotEqual(back, back with { WheelButtons = [] });
+    }
+
+    [Fact]
+    public void A_v2_file_loads_with_the_v31_defaults()
+    {
+        File.WriteAllText(SettingsPath, """{"schemaVersion":2,"overlay":{"scale":1.2},"hotkeys":{"toggleEdit":"Ctrl+Alt+E"}}""");
+        var store = new SettingsStore(_dir);
+        var s = store.Load();
+        Assert.Equal(1.2, s.Overlay.Scale);
+        Assert.Equal("Ctrl+Alt+E", s.Hotkeys.ToggleEdit);
+        Assert.Equal(HotkeySettings.DefaultStintPlus, s.Hotkeys.StintPlus);
+        Assert.Equal(new StopsSettings(), s.Stops);
+        Assert.Equal(2, store.LastLoadMigratedFrom);
+        Assert.Equal(3, s.SchemaVersion);
+    }
+
+    [Fact]
+    public void Null_v31_sections_in_a_hand_edited_file_read_as_defaults()
+    {
+        File.WriteAllText(SettingsPath, """{"schemaVersion":3,"stops":null,"wheelButtons":[null,{"command":"nonsense","button":2}],"hotkeys":{"stintPlus":null}}""");
+        var s = new SettingsStore(_dir).Load();
+        Assert.Equal(new StopsSettings(), s.Stops);
+        Assert.Equal(HotkeySettings.DefaultStintPlus, s.Hotkeys.StintPlus);
+        Assert.Single(s.WheelButtons); // front D drops the undefined command
         Assert.False(File.Exists(SettingsPath + ".corrupt"));
     }
 }

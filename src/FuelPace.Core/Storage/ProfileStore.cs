@@ -122,6 +122,13 @@ public sealed class ProfileStore
         }
     }
 
+    /// <summary>
+    /// PRD v3.1 §9, I/O thread: stores the learned <c>pitEntryPct</c> / <c>pitLossSec</c> in the profile of
+    /// <paramref name="key"/> (<see cref="SessionInfo.ProfileKey"/>); a null value leaves the stored one as it is. Wave 0
+    /// skeleton: does nothing (front E).
+    /// </summary>
+    public void UpdateLearned(string key, double? pitEntryPct, double? pitLossSec) { }
+
     private string ReadText(string path) => AtomicFile.Retry(() => _readOnce(path));
 
     private enum LoadResult { Missing, Loaded, Corrupt, NewerSchema }

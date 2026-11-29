@@ -319,12 +319,12 @@ public static class GlanceLayout
             Span<char> fuel = stackalloc char[16], rest = stackalloc char[40], value = stackalloc char[16], grey = stackalloc char[24];
             int nf = NumberFormat.Fixed(v.Fuel, 1, fuel);
             int nr = Cat(rest, 0, " L · dá ");
-            nr += NumberFormat.Count(v.LapsPossible, rest[nr..]);
+            nr += WholeLaps(v.LapsPossible, rest[nr..]);
             nr = Cat(rest, nr, " v");
             int line2 = nr;
             nr = Cat(rest, nr, pit ? "" : " · ");
             nr = Cat(rest, nr, v.IsStint ? "stint " : "faltam ");
-            nr += NumberFormat.Count(v.LapsRemaining, rest[nr..]);
+            nr += WholeLaps(v.LapsRemaining, rest[nr..]);
             int nl = pit ? line2 : nr;
 
             // right: [alvo A ·] LABEL value. The "~" marks the estimated target (PRD v3 §5.4); in PIT that is the grey
@@ -386,6 +386,9 @@ public static class GlanceLayout
             return flexW > avail && flexW > 0 ? avail / flexW : 1;
         }
 
+        /// <summary>The v3 whole lap count of a v3.1 float lap field (NaN or negative = "—"); front B moves it to 1 decimal.</summary>
+        static int WholeLaps(float laps, Span<char> dest) => NumberFormat.Count(laps >= 0 ? (int)laps : -1, dest);
+
         static int Target(in GlanceView v, Span<char> dest)
         {
             int n = 0;
@@ -406,9 +409,9 @@ public static class GlanceLayout
 
             // PRD v3 §3: unknown autonomy is left out rather than shown as "—" (no sim, electric car, no mean yet), and so
             // are unknown minutes
-            if (v.LapsPossible < 0) return;
+            if (!(v.LapsPossible >= 0)) return;
             n = Cat(buf, 0, "dá ");
-            n += NumberFormat.Count(v.LapsPossible, buf[n..]);
+            n += WholeLaps(v.LapsPossible, buf[n..]);
             n = Cat(buf, n, " v");
             if (v.MinutesPossible >= 0)
             {

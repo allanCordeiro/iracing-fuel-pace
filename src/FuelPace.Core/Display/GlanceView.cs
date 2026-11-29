@@ -9,9 +9,17 @@ public enum DecisionKind : byte { None, Economize, Ok, Pit }
 /// <summary>PRD v3 §5.4: how the per-lap target of the F4 row is labelled.</summary>
 public enum TargetLabel : byte { None, Alvo, Ate, PitMin }
 
-/// <summary>PRD v3 §4.3: the status pills under the panel.</summary>
+/// <summary>PRD v3 §4.3 and v3.1 §5: the status pills under the panel.</summary>
 [Flags]
-public enum StatusPills : byte { None = 0, Rec = 1, BopMismatch = 2, Caution = 4 }
+public enum StatusPills : byte
+{
+    None = 0, Rec = 1, BopMismatch = 2, Caution = 4,
+    /// <summary>PRD v3.1 §5: JANELA, PIT? AMARELA, +1 PARADA, BOX ↓, MÁX.</summary>
+    Window = 8, PitCaution = 16, ExtraStop = 32, BoxDown = 64, Max = 128,
+}
+
+/// <summary>PRD v3.1 §5.1: the BOX chip's colour (None = no chip, race mode).</summary>
+public enum BoxLevel : byte { None, Neutral, Amber, Red }
 
 /// <summary>
 /// PRD v3 §8.1: everything the v3 overlay shows, already rounded as displayed, no strings. Value equality (record struct;
@@ -58,11 +66,13 @@ public record struct GlanceView
     /// <summary>COMB: liters, 1 decimal; NaN = "—".</summary>
     public float Fuel;
 
-    /// <summary>"dá N v": floor((C − res) / MÉD); -1 = "—".</summary>
-    public short LapsPossible;
+    /// <summary>"dá N v": (C − res) / MÉD (PRD v3.1 §3: 1 decimal, rounded down; Wave 0 still fills the whole v3 number);
+    /// NaN = "—".</summary>
+    public float LapsPossible;
 
-    /// <summary>"faltam N": ceil(L_rest), or the stint laps left when <see cref="IsStint"/>; -1 = "—".</summary>
-    public short LapsRemaining;
+    /// <summary>"faltam N": L_rest (PRD v3.1 §3: 1 decimal, rounded up; Wave 0 still fills ceil(L_rest)), or the stint
+    /// laps left when <see cref="IsStint"/>; NaN = "—".</summary>
+    public float LapsRemaining;
 
     public bool IsStint;
 
@@ -85,4 +95,16 @@ public record struct GlanceView
 
     /// <summary>Optional pace line (§5.5): seconds, 2 decimals; NaN = "—".</summary>
     public float LastLapTimeS, MeanLapTimeS, BaselineLapTimeS;
+
+    /// <summary>PRD v3.1 §5: stops mode (the F4 row shows "[BOX] em N.N" instead of "faltam").</summary>
+    public bool IsStops;
+
+    /// <summary>"box em N.N": Lr_stint, 1 decimal, rounded up; NaN = "—".</summary>
+    public float BoxIn;
+
+    /// <summary>The BOX chip's colour (§5.1).</summary>
+    public BoxLevel Box;
+
+    /// <summary>The blue complement "+1 v −{d}": L/lap, 2 decimals; NaN = no complement.</summary>
+    public float PlusOneSave;
 }

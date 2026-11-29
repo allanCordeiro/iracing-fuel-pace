@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using FuelPace.Core.Baselines;
 using FuelPace.Core.Capture;
 using FuelPace.Core.Telemetry;
@@ -16,6 +17,15 @@ public sealed class ProfileDocument
     public required TrackInfo Track { get; set; }
     public List<CaptureRecord> Captures { get; set; } = [];
     public Baseline? Baseline { get; set; }
+
+    /// <summary>PRD v3.1 §9: the LapDistPct where OnPitRoad turns on, learned at the first stop; null = not learned (the
+    /// planner uses the line). Optional: absent from older profiles and not written while unknown.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? PitEntryPct { get; set; }
+
+    /// <summary>PRD v3.1 §9: mean (in-lap + out-lap) − 2 × mean lap time over the recorded stops, s; null = not learned.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? PitLossSec { get; set; }
 
     public static ProfileDocument CreateFor(SessionInfo info) => new()
     {

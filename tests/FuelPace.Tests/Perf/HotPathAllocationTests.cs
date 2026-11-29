@@ -111,7 +111,7 @@ public class HotPathAllocationTests
         var v = GlanceViewBuilder.Build(in states[i % states.Length], in cfg);
         int n = NumberFormat.Fixed(v.DecisionValue, 2, buf);
         n += NumberFormat.Fixed(-v.Fuel, 1, buf);
-        n += NumberFormat.Count(v.LapsPossible, buf);
+        n += NumberFormat.Fixed(v.LapsPossible, 1, buf);
         n += NumberFormat.Percent(v.ComplementPct, buf);
         n += NumberFormat.SignedSeconds(v.ComplementSec, buf);
         return n + (v.Equals(default) ? 1 : 0);

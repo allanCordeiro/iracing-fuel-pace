@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using FuelPace.App.Host;
 using FuelPace.App.Settings;
 using FuelPace.Core.Capture;
 using FuelPace.Core.Laps;
@@ -18,6 +19,7 @@ namespace FuelPace.App.Ipc;
 [JsonDerivedType(typeof(CreateBundle), "createBundle")]
 [JsonDerivedType(typeof(SetDebugMode), "setDebugMode")]
 [JsonDerivedType(typeof(ShowSettingsRequest), "showSettingsRequest")]
+[JsonDerivedType(typeof(LearnButton), "learnButton")]
 [JsonDerivedType(typeof(Snapshot), "snapshot")]
 [JsonDerivedType(typeof(CaptureLapAdded), "captureLapAdded")]
 [JsonDerivedType(typeof(CaptureFinished), "captureFinished")]
@@ -28,6 +30,8 @@ namespace FuelPace.App.Ipc;
 [JsonDerivedType(typeof(Notice), "notice")]
 [JsonDerivedType(typeof(FullscreenChanged), "fullscreenChanged")]
 [JsonDerivedType(typeof(SessionChanged), "sessionChanged")]
+[JsonDerivedType(typeof(ButtonLearned), "buttonLearned")]
+[JsonDerivedType(typeof(ButtonLearnTimeout), "buttonLearnTimeout")]
 [JsonDerivedType(typeof(Error), "error")]
 public abstract record IpcMessage;
 
@@ -46,6 +50,9 @@ public sealed record CreateBundle(bool IncludeRecordings) : IpcMessage;
 public sealed record SetDebugMode(bool On) : IpcMessage;
 /// <summary>Sent by a second Agent instance so the first one opens the Settings window.</summary>
 public sealed record ShowSettingsRequest : IpcMessage;
+/// <summary>PRD v3.1 §7.2 / DP6: the next wheel button pressed is bound to <paramref name="Command"/>; the Agent answers
+/// <see cref="ButtonLearned"/>, or <see cref="ButtonLearnTimeout"/> after 10 s.</summary>
+public sealed record LearnButton(OverlayCommand Command) : IpcMessage;
 
 // Agent -> Settings
 public sealed record Snapshot(AgentSnapshot S) : IpcMessage;
@@ -63,6 +70,10 @@ public sealed record FullscreenChanged(bool On) : IpcMessage;
 public sealed record SessionChanged(bool SimConnected, string? ProfileKey, string? CarName, string? TrackName, string? SessionType,
     double? TankCapacityL) : IpcMessage;
 public sealed record Error(string Text) : IpcMessage;
+/// <summary>The answer to <see cref="LearnButton"/>: the device instance GUID and the button index pressed.</summary>
+public sealed record ButtonLearned(OverlayCommand Command, Guid Device, int Button) : IpcMessage;
+/// <summary>No button was pressed within 10 s of <see cref="LearnButton"/>.</summary>
+public sealed record ButtonLearnTimeout(OverlayCommand Command) : IpcMessage;
 
 /// <summary>Wire form of a captured lap; reasons as <see cref="LapReasonCodes"/>. NaN doubles travel as null.</summary>
 public sealed record CapturedLapDto(int Lap, double? TimeS, double FuelL, double FullThrottlePct, string[] Reasons, bool Valid)

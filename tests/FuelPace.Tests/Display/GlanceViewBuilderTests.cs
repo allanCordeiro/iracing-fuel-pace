@@ -197,9 +197,9 @@ public class GlanceViewBuilderTests
         var v = Build(St(SignalState.Inactive, fuel: 74));
         Assert.Equal(GlanceMode.Inactive, v.Mode);
         Assert.Equal(DecisionKind.None, v.Decision);
-        Assert.Equal(-1, v.LapsPossible);
+        Assert.True(float.IsNaN(v.LapsPossible));
         Assert.Equal(-1, v.MinutesPossible);
-        Assert.Equal(-1, v.LapsRemaining);
+        Assert.True(float.IsNaN(v.LapsRemaining));
     }
 
     [Fact]
@@ -385,11 +385,11 @@ public class GlanceViewBuilderTests
     [Fact]
     public void Laps_clamps_and_noise()
     {
-        Assert.Equal(-1, Build(St(SignalState.NoBaseline, fuel: 74, mean: 0)).LapsPossible);        // infinity
+        Assert.True(float.IsNaN(Build(St(SignalState.NoBaseline, fuel: 74, mean: 0)).LapsPossible)); // infinity
         Assert.Equal(0, Build(St(SignalState.NoBaseline, fuel: 0.2, mean: 2.4)).LapsPossible);      // below the reserve: 0, not "—"
         Assert.Equal(0, Build(St(SignalState.NotFeasible, fuel: 0.3, lr: 2, last: 2.38, mean: 2.37, target: N, lim: 2.23)).LapsPossible);
-        Assert.Equal(-1, Build(St(SignalState.NoBaseline, fuel: 0.2)).LapsPossible);                // unknown mean stays "—"
-        Assert.Equal(-1, Build(St(SignalState.NoBaseline, mean: 2.4)).LapsPossible);                // unknown fuel too
+        Assert.True(float.IsNaN(Build(St(SignalState.NoBaseline, fuel: 0.2)).LapsPossible));         // unknown mean stays "—"
+        Assert.True(float.IsNaN(Build(St(SignalState.NoBaseline, mean: 2.4)).LapsPossible));         // unknown fuel too
         Assert.Equal(999, Build(St(SignalState.NoBaseline, fuel: 74, mean: 0.01)).LapsPossible);
         Assert.Equal(20, Build(St(SignalState.NoBaseline, fuel: 74, lr: 20.0000000001, mean: 2.4)).LapsRemaining); // fp noise
         Assert.Equal(21, Build(St(SignalState.NoBaseline, fuel: 74, lr: 20.01, mean: 2.4)).LapsRemaining);

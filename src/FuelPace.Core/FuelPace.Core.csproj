@@ -4,5 +4,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="FuelPace.Tests" />
+    <InternalsVisibleTo Include="FuelPace.App.Tests" />
   </ItemGroup>
 </Project>
