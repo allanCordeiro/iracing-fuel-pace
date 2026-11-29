@@ -33,6 +33,7 @@ public sealed class LapDetector
     private double _prevTime;
     private float _prevPct, _prevFuel, _prevLlt, _prevSpeed;
     private int _prevLap;
+    private bool _prevOnTrack;
 
     // lap in progress
     private double _startTime;
@@ -93,7 +94,9 @@ public sealed class LapDetector
         double rawDt = f.SessionTime - _prevTime;
         double dt = Math.Clamp(rawDt, 0, MaxAccumDtS);
         float pp = _prevPct, pct = f.LapDistPct;
-        double dUsed = Math.Max(0, (double)_prevFuel - f.FuelLevel);
+        // Feedback 2026-11-28: fuel is only burnt in the car. Leaving it (driver swap, garage) reads FuelLevel = 0 with
+        // IsOnTrack = false, and that drop is not consumption.
+        double dUsed = f.IsOnTrack && _prevOnTrack ? Math.Max(0, (double)_prevFuel - f.FuelLevel) : 0;
         double ftDt = f.Throttle >= FullThrottleMin ? dt : 0;
 
         if (_hasPending)
@@ -283,6 +286,7 @@ public sealed class LapDetector
         _prevLap = f.Lap;
         _prevLlt = f.LapLastLapTime;
         _prevSpeed = f.Speed;
+        _prevOnTrack = f.IsOnTrack;
     }
 
     /// <summary>Records cumulative fuel at each k/100 in (lo, hi], linear in pct between the two ends.</summary>

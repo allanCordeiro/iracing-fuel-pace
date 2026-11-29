@@ -107,6 +107,22 @@ public class TelemetryPipelineTests
     static int ValidCount(CaptureRecord r) => r.Laps.Count(l => l.Valid);
 
     [Fact]
+    public void A_reset_lap_shows_no_last_lap_fuel()
+    {
+        // Feedback 2026-11-28: the lap across a driver swap closed with reset and 110 L, and ULT showed 110.00 on the out-lap.
+        using var rig = new Rig(new LapSim(lapTimeS: 20, fuelPerLapL: 2.4).SessionLaps(10).Tow(4, 0.5).Run(4, endPct: 0.5),
+            LapsRaceYaml(10));
+        rig.Step();
+        rig.Pipeline.OnSessionContext(rig.Info, DocWithFixtureBaseline(rig.Info));
+        rig.StepAll();
+
+        var s = rig.Pipeline.Overlay.Read();
+        Assert.Equal(5, rig.LastPublishedFrame.Lap); // lap 4, with the tow, is the last one closed
+        Assert.True(double.IsNaN(s.LastLapL), $"ULT shows {s.LastLapL} L for a lap with reset");
+        Assert.True(s.LastLapInvalid);
+    }
+
+    [Fact]
     public void Strategy_runs_at_10hz()
     {
         using var rig = new Rig(new LapSim(lapTimeS: 20).SessionLaps(10).Run(0, endPct: 1).Take(600), LapsRaceYaml(10));
