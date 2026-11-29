@@ -100,6 +100,8 @@ public static class FuelStrategyEngine
             return LapsRemainingCalculator.Stint(cfg.StintLaps, i.StintLapsDone, i.LapDistPct);
         // Feedback 2026-11-14: I took the flag; what is left is the cool-down lap.
         if (i.IFinished) return 0;
+        // PRD v3.1 §4.3 / DP1: the stops planner chose the L_rest (laps to the box lap); not a new formula.
+        if (!double.IsNaN(i.LapsRemainingOverride)) return i.LapsRemainingOverride;
 
         switch (i.Race)
         {

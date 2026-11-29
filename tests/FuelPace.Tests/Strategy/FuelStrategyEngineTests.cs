@@ -525,4 +525,25 @@ public class FuelStrategyEngineTests
         Assert.Equal(a.LapsRemaining, b.LapsRemaining, 9);
         Assert.Equal(30, Run(i).LapsRemaining, 9); // without the history the plain formula flips
     }
+
+    [Fact] // PRD v3.1 §4.3 / DP1: the stops planner's L_rest replaces the session count; a configured stint mode wins
+    public void Laps_remaining_override_replaces_the_session_count()
+    {
+        var auto = new StrategyConfig { Mode = LapsMode.Auto };
+        var i = Input.LapsRace(98, 60, 2.37);
+        Assert.True(double.IsNaN(i.LapsRemainingOverride)); // none by default
+        Assert.Equal(60, Run(i, FixtureBaseline, auto).LapsRemaining, 9); // NaN: the v3 count
+
+        i.LapsRemainingOverride = 41;
+        var s = Run(i, FixtureBaseline, auto);
+        Assert.Equal(41, s.LapsRemaining, 9);
+        Assert.False(s.IsStintMode);
+        Assert.Equal(97.5 / 41, s.TargetL, 9);
+
+        var stint = new StrategyConfig { Mode = LapsMode.Stint, StintLaps = 25 };
+        Assert.Equal(25, Run(i, FixtureBaseline, stint).LapsRemaining, 9);
+
+        i.IFinished = true; // the flag is still checked first
+        Assert.Equal(SignalState.Inactive, Run(i, FixtureBaseline, auto).State);
+    }
 }
