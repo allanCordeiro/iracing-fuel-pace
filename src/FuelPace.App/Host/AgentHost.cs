@@ -553,9 +553,21 @@ public sealed partial class AgentHost : IDisposable
         return new CommandRouter(map);
     }
 
+    /// <summary>The devices of the bindings, in order, each once: the reader looks for a missing one on its slow fallback.</summary>
+    private void SetBoundDevices(AppSettings s)
+    {
+        if (_wheel is null) return;
+        var devices = new List<Guid>();
+        foreach (var b in s.WheelButtons)
+            if (!devices.Contains(b.Device)) devices.Add(b.Device);
+        try { _wheel.SetBoundDevices(devices); }
+        catch (Exception e) { _log.Exception("input", e); }
+    }
+
     private void StartWheel()
     {
         if (_wheel is null) return;
+        SetBoundDevices(_settings);
         _wheel.Pressed += OnWheelPressed;
         try { _wheel.Start(); }
         catch (Exception e)
@@ -784,7 +796,11 @@ public sealed partial class AgentHost : IDisposable
         }
         _recorderWanted = debug && next.Debug.RecordTelemetry;
         if (debugChanged || next.Hotkeys != prev.Hotkeys) RegisterHotkeys();
-        if (!next.WheelButtons.SequenceEqual(prev.WheelButtons)) _router = RouterFor(next);
+        if (!next.WheelButtons.SequenceEqual(prev.WheelButtons))
+        {
+            _router = RouterFor(next);
+            SetBoundDevices(next);
+        }
         InvalidateView();
         if (save) EnqueueSave(next);
     }

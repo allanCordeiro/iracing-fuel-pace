@@ -9,8 +9,8 @@ namespace FuelPace.Agent.Input;
 /// <summary>The game controllers the reader sees (DirectInput; a fake in the tests). Used on the reader thread only.</summary>
 internal interface IWheelBackend : IDisposable
 {
-    /// <summary>The instance GUIDs of the attached game controllers, at most <c>into.Length</c>. Called at each rescan
-    /// (every <see cref="WheelButtonReader.RescanSteps"/> steps); DirectInput's enumeration allocates its list there.</summary>
+    /// <summary>The instance GUIDs of the attached game controllers, at most <c>into.Length</c>. Rare: at start, after a
+    /// device change, or on the slow fallback. DirectInput's enumeration allocates its list and probes every controller.</summary>
     int Enumerate(Span<Guid> into);
 
     /// <summary>The device opened read-only, without exclusive access, or null when it cannot be opened now.</summary>
@@ -30,15 +30,17 @@ internal interface IWheelDevice : IDisposable
 /// <c>Background | NonExclusive</c> mode (read-only: no effects, no exclusive access, nothing iRacing would notice) on a
 /// thread of its own at most 60 times a second. <see cref="IWheelButtons.Pressed"/> fires on that thread on a released →
 /// pressed edge, with the device instance GUID and the 0-based button index. The loop allocates nothing: the button
-/// buffers are preallocated and swapped. Every <see cref="RescanSteps"/> steps the attached devices are listed again, so a
-/// wheel unplugged mid-race is read again once it is back (Review Focus 5); a failure is logged, never thrown.
+/// buffers are preallocated and swapped. The attached devices are listed at start and after <see cref="DevicesChanged"/>
+/// (the Agent's window hears <c>WM_DEVICECHANGE</c>), so a wheel unplugged mid-race is read again once it is back (Review
+/// Focus 5). A slow fallback (<see cref="FallbackSteps"/>) lists them again only while a bound device is not open or the
+/// last scan failed. A failure is logged, never thrown.
 /// </summary>
 public sealed class WheelButtonReader : IWheelButtons, IDisposable
 {
     public const int MaxDevices = 16, MaxButtons = 128;
 
-    /// <summary>About 5 s at 60 Hz: how often the attached devices are listed again.</summary>
-    public const int RescanSteps = 300;
+    /// <summary>About 10 s at 60 Hz: the slow fallback while a bound device is missing or the last scan failed.</summary>
+    public const int FallbackSteps = 600;
 
     private static readonly long PeriodTicks = Stopwatch.Frequency / 60;
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(2);
@@ -51,8 +53,10 @@ public sealed class WheelButtonReader : IWheelButtons, IDisposable
     private readonly Lock _gate = new();
     private IWheelBackend? _backend;
     private Thread? _thread;
-    private long _steps;
-    private bool _enumerateFailed;
+    private volatile Guid[] _bound = [];
+    private int _rescanWanted = 1; // the first step lists the devices
+    private int _sinceScan;
+    private bool _enumerateFailed, _retry;
 
     public event Action<Guid, int>? Pressed;
 
@@ -88,6 +92,12 @@ public sealed class WheelButtonReader : IWheelButtons, IDisposable
 
     public void Dispose() => Stop();
 
+    public void SetBoundDevices(IReadOnlyCollection<Guid> devices) => _bound = [.. devices];
+
+    /// <summary>Any thread: Windows said the devices changed (<c>WM_DEVICECHANGE</c> / <c>DBT_DEVNODES_CHANGED</c>); the next
+    /// step lists them again. Several notifications before it make one scan.</summary>
+    public void DevicesChanged() => Volatile.Write(ref _rescanWanted, 1);
+
     private void Run()
     {
         try
@@ -120,7 +130,13 @@ public sealed class WheelButtonReader : IWheelButtons, IDisposable
     {
         var backend = _backend;
         if (backend is null) return;
-        if (_steps++ % RescanSteps == 0) Rescan(backend);
+        bool due = Volatile.Read(ref _rescanWanted) != 0 && Interlocked.Exchange(ref _rescanWanted, 0) != 0;
+        if (!due && (_retry || MissingBound()) && ++_sinceScan >= FallbackSteps) due = true;
+        if (due)
+        {
+            _sinceScan = 0;
+            Rescan(backend);
+        }
         for (int i = 0; i < _slots.Length; i++)
         {
             var s = _slots[i];
@@ -151,7 +167,16 @@ public sealed class WheelButtonReader : IWheelButtons, IDisposable
         catch (Exception e) { _log().Exception("input", e); }
     }
 
-    /// <summary>Opens each attached device not open yet. Devices that went away are dropped by their failing reads.</summary>
+    /// <summary>A device of a binding that is not open (unplugged, or a notification was missed).</summary>
+    private bool MissingBound()
+    {
+        foreach (var id in _bound)
+            if (!IsOpen(id)) return true;
+        return false;
+    }
+
+    /// <summary>Opens each attached device not open yet. Devices that went away are dropped by their failing reads. A failed
+    /// enumeration is tried again on the slow fallback until one succeeds (a device change may have been missed).</summary>
     private void Rescan(IWheelBackend backend)
     {
         int n;
@@ -163,9 +188,10 @@ public sealed class WheelButtonReader : IWheelButtons, IDisposable
         catch (Exception e)
         {
             if (!_enumerateFailed) _log().Exception("input", e); // once until it works again
-            _enumerateFailed = true;
+            _enumerateFailed = _retry = true;
             return;
         }
+        _retry = false;
         for (int f = 0; f < n; f++)
         {
             var id = _found[f];
@@ -179,7 +205,7 @@ public sealed class WheelButtonReader : IWheelButtons, IDisposable
                 _log().Exception("input", e);
                 d = null;
             }
-            if (d is null) continue; // tried again at the next rescan
+            if (d is null) continue; // a bound one is looked for again on the fallback (MissingBound)
             free.Id = id;
             free.Device = d;
             free.Fresh = true;

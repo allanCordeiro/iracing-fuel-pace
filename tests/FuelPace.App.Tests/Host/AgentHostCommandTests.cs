@@ -176,6 +176,7 @@ public sealed class AgentHostCommandTests
         rig.Settle(src, 300);
         rig.WaitUntil(() => rig.Surface.Renders > 0, "first render", pump: Tick);
         Assert.Equal(OverlayPage.Stint, rig.Host.LastRenderedPage);
+        Assert.Equal([Wheel], rig.Wheel.Bound); // the reader looks for a bound device that is missing
 
         rig.Hotkeys.Press(AgentHost.HotkeyTogglePage);
         WaitPage(rig, OverlayPage.Race, "page 2 by hotkey");
@@ -214,7 +215,12 @@ public sealed class AgentHostCommandTests
         // The bindings follow the settings.
         var probe = await rig.ConnectAsync();
         var snap = await probe.SendAndSync(new GetSnapshot());
-        await probe.SendAndSync(new UpdateSettings(snap.Settings with { WheelButtons = [Bind(OverlayCommand.TogglePage, 9)] }));
+        var box = new Guid("0a1b2c3d-0000-1111-2222-333344445555");
+        await probe.SendAndSync(new UpdateSettings(snap.Settings with
+        {
+            WheelButtons = [Bind(OverlayCommand.TogglePage, 9), new() { Command = OverlayCommand.StintMinus, Device = box, Button = 2 }],
+        }));
+        Assert.Equal([Wheel, box], rig.Wheel.Bound);
         Button(7);
         Button(12);
         Assert.Equal((0, true), pipe.PendingStintRequests);
