@@ -20,20 +20,223 @@ public struct PlannerInput
 
 /// <summary>
 /// PRD v3.1 §4.1 and §4.3: chooses race or stops mode (one-lap hysteresis), the box lap X and the Lr_stint the engine gets
-/// in stops mode. Strategy thread, zero allocation. Wave 0 skeleton: always race mode, nothing planned (front A).
+/// in stops mode. Strategy thread, zero allocation.
+/// <para>
+/// X is chosen automatically on entering stops mode, at the first line crossing after a pit exit with a refuel (or after the
+/// driver was out of the car, which the pipeline reports the same way) and at the race start; then it stays fixed for the
+/// stint. It only moves by ±1 / auto (§7.2), by V31-7's drop when the shown state goes NOT FEASIBLE, or when it went by
+/// without a stop (it cannot stay behind the car). While INATIVO (pit road, out of the car) X does not move and the commands
+/// are dropped.
+/// </para>
+/// <para><see cref="Update"/>'s <see cref="PlannerInput.ShownState"/> must be the displayed state with the X of the previous
+/// run (the pipeline probes engine call 2 before the planner), so the drop happens on the run that would show PIT.</para>
 /// </summary>
 public sealed class StintPlanner
 {
-    /// <summary>New session or connection: race mode, no X, no stint history.</summary>
-    public void Reset() { }
+    /// <summary>DP7: how long the MÁX pill stays, in session seconds.</summary>
+    public const double MaxPillS = 2;
 
-    /// <summary>+1 / −1 lap on X (§7.2), applied on the next <see cref="Update"/>.</summary>
-    public void Adjust(int delta) { }
+    private PlanMode _mode;
+    private int _x = -1;
+    private bool _manual, _boxDown;
+    private double _maxUntil = double.NegativeInfinity;
+    /// <summary>The lap position (Lap + LapDistPct) where the flag state first asked for the other mode.</summary>
+    private bool _hasPending;
+    private double _pendingSince;
+    private int _cmdDelta;
+    private bool _cmdAuto;
 
-    /// <summary>X back to the automatic value, on the next <see cref="Update"/>.</summary>
-    public void BackToAuto() { }
+    /// <summary>New session or connection: race mode, no X, no pending command.</summary>
+    public void Reset()
+    {
+        ToRace();
+        _hasPending = false;
+        _cmdDelta = 0;
+        _cmdAuto = false;
+    }
 
-    /// <summary>Writes the mode, X, Lr_stint, the "+1 v" saving and the pills; <see cref="StopsState.Outlook"/>,
-    /// <see cref="StopsState.OnPitRoad"/> and <see cref="StopsState.Caution"/> are the pipeline's, filled after this call.</summary>
-    public void Update(in PlannerInput p, ref StopsState s) => s = StopsState.None;
+    /// <summary>+1 / −1 lap on X (§7.2), applied on the next <see cref="Update"/> (and dropped there when it cannot apply).</summary>
+    public void Adjust(int delta) => _cmdDelta += delta;
+
+    /// <summary>X back to the automatic value on the next <see cref="Update"/>; drops the ±1 asked before it.</summary>
+    public void BackToAuto()
+    {
+        _cmdAuto = true;
+        _cmdDelta = 0;
+    }
+
+    /// <summary>Writes the mode, X, Lr_stint, the "+1 v" saving and the MÁX / BOX ↓ pills; <see cref="StopsState.Outlook"/>,
+    /// <see cref="StopsState.OnPitRoad"/>, <see cref="StopsState.Caution"/> and the outlook pills
+    /// (<see cref="OutlookPills"/>) are the pipeline's, filled after this call.</summary>
+    public void Update(in PlannerInput p, ref StopsState s)
+    {
+        s = StopsState.None;
+        s.PlanMeanL = p.PlanMeanL;
+        // The commands are taken by this run whatever happens, so one that cannot apply now never fires later.
+        int delta = _cmdDelta;
+        bool auto = _cmdAuto;
+        _cmdDelta = 0;
+        _cmdAuto = false;
+
+        // Off, no usable tank (Review Focus 4) or nothing to plan with: the v3 behaviour.
+        if (!p.Enabled || !(p.UsableTankL > 0) || !(p.PlanMeanL > 0) || double.IsNaN(p.FuelL))
+        {
+            ToRace();
+            _hasPending = false;
+            return;
+        }
+
+        bool changed = UpdateMode(in p);
+        if (_mode == PlanMode.Race) return;
+
+        if (p.CrossedLine) _boxDown = false; // DP7: BOX ↓ lasts until the next line crossing
+        if (changed) SetAuto(in p);
+        if (!p.Inactive)
+        {
+            if (p.RaceStart || (p.CrossedLine && p.RefuelledThisStop) || LapsToBox(in p, _x) <= 0)
+            {
+                SetAuto(in p);
+                changed = true;
+            }
+            if (auto)
+            {
+                SetAuto(in p);
+                changed = true;
+            }
+            changed |= ApplyDelta(in p, delta);
+            // V31-7: the shown state (with this X) went NOT FEASIBLE: X falls to the largest feasible lap.
+            if (!changed && p.ShownState == SignalState.NotFeasible) Drop(in p);
+        }
+
+        s.Mode = PlanMode.Stops;
+        s.BoxLap = _x;
+        s.BoxLapManual = _manual;
+        double lr = Math.Max(0, LapsToBox(in p, _x));
+        s.BoxLapsRemaining = lr;
+        s.PlusOneSaveL = PlusOneSave(in p, lr);
+        if (_boxDown) s.Pills |= StopsPills.BoxDown;
+        if (p.SessionTime < _maxUntil && p.SessionTime >= _maxUntil - MaxPillS) s.Pills |= StopsPills.Max;
+    }
+
+    /// <summary>§5: the pills that need the race outlook, in stops mode only: JANELA with the window open, PIT? AMARELA
+    /// under caution with the window open, +1 PARADA when X falls before the window opens.</summary>
+    public static StopsPills OutlookPills(in StopsState s, bool caution)
+    {
+        ref readonly var o = ref s.Outlook;
+        if (s.Mode != PlanMode.Stops || !o.Available || o.Stops <= 0) return StopsPills.None;
+        var pills = StopsPills.None;
+        if (o.WindowOpen)
+        {
+            pills |= StopsPills.Window;
+            if (caution) pills |= StopsPills.PitCaution;
+        }
+        else if (o.WindowOpensIn > 0 && s.BoxLapsRemaining < o.WindowOpensIn)
+            pills |= StopsPills.ExtraStop;
+        return pills;
+    }
+
+    /// <summary>§4.1: one full lap of the flag state asking for the other mode switches it; a state that is no colour
+    /// (INATIVO, no baseline, no target) restarts the count. True when stops mode was just entered.</summary>
+    private bool UpdateMode(in PlannerInput p)
+    {
+        bool notFeasible = p.FlagRawState == SignalState.NotFeasible;
+        bool feasible = p.FlagRawState is SignalState.Blue or SignalState.Red;
+        if ((!notFeasible && !feasible) || notFeasible == (_mode == PlanMode.Stops))
+        {
+            _hasPending = false;
+            return false;
+        }
+
+        double pos = p.Lap + p.LapDistPct;
+        if (!_hasPending || pos < _pendingSince)
+        {
+            _hasPending = true;
+            _pendingSince = pos;
+            return false;
+        }
+        if (pos - _pendingSince < 1 - StopsMath.Epsilon) return false;
+
+        _hasPending = false;
+        if (notFeasible)
+        {
+            _mode = PlanMode.Stops;
+            return true;
+        }
+        ToRace();
+        return false;
+    }
+
+    private void ToRace()
+    {
+        _mode = PlanMode.Race;
+        _x = -1;
+        _manual = _boxDown = false;
+        _maxUntil = double.NegativeInfinity;
+    }
+
+    /// <summary>§4.3: the largest X the tank covers, X = LapAtual + floor(dá − (pit entry − LapDistPct)).</summary>
+    private void SetAuto(in PlannerInput p)
+    {
+        double da = (p.FuelL - p.ReserveL) / p.PlanMeanL;
+        int min = MinBoxLap(in p);
+        _x = Math.Max(min, p.Lap + StopsMath.Floor(da - (PitEntry(in p) - p.LapDistPct)));
+        _manual = false;
+    }
+
+    /// <summary>±1 one lap at a time: +1 only while the new target is still ≥ the feasible limit (else MÁX for 2 s); −1
+    /// never behind the car. True when X moved.</summary>
+    private bool ApplyDelta(in PlannerInput p, int delta)
+    {
+        bool moved = false;
+        for (; delta > 0; delta--)
+        {
+            if (!Feasible(in p, _x + 1))
+            {
+                _maxUntil = p.SessionTime + MaxPillS;
+                break;
+            }
+            _x++;
+            moved = _manual = true;
+        }
+        int min = MinBoxLap(in p);
+        for (; delta < 0 && _x > min; delta++)
+        {
+            _x--;
+            moved = _manual = true;
+        }
+        return moved;
+    }
+
+    /// <summary>V31-7: the largest feasible X below the current one (the next pit entry when none is), with BOX ↓.</summary>
+    private void Drop(in PlannerInput p)
+    {
+        int min = MinBoxLap(in p);
+        if (_x <= min) return;
+        int x = _x - 1;
+        while (x > min && !Feasible(in p, x)) x--;
+        _x = x;
+        _manual = false;
+        _boxDown = true;
+    }
+
+    /// <summary>The engine's comparison (§7.4), on the values rounded to 0.01: (C − res) / Lr_stint ≥ lim.</summary>
+    private static bool Feasible(in PlannerInput p, int x) =>
+        StopsMath.Round2((p.FuelL - p.ReserveL) / LapsToBox(in p, x)) >= StopsMath.Round2(p.FeasibleMinL);
+
+    /// <summary>§5 "+1 v −{d}": d = ref − (C − res) / (Lr_stint + 1), only while that target is feasible; never below 0
+    /// (the current pace already stretches the stint).</summary>
+    private static double PlusOneSave(in PlannerInput p, double lr)
+    {
+        double next = (p.FuelL - p.ReserveL) / (lr + 1);
+        if (double.IsNaN(p.RefL) || !(StopsMath.Round2(next) >= StopsMath.Round2(p.FeasibleMinL))) return double.NaN;
+        return Math.Max(0, p.RefL - next);
+    }
+
+    /// <summary>§4.3: Lr_stint = (X − LapAtual) + (pit entry − LapDistPct); the pit entry is the line until it is learned.</summary>
+    private static double LapsToBox(in PlannerInput p, int x) => (x - p.Lap) + (PitEntry(in p) - p.LapDistPct);
+
+    /// <summary>The first X still ahead of the car: this lap before its pit entry, else the next one.</summary>
+    private static int MinBoxLap(in PlannerInput p) => p.LapDistPct < PitEntry(in p) ? p.Lap : p.Lap + 1;
+
+    private static double PitEntry(in PlannerInput p) => p.PitEntryPct is > 0 and <= 1 ? p.PitEntryPct : 1;
 }
