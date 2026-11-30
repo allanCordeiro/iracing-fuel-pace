@@ -106,7 +106,7 @@ public sealed record HotkeySettings
 {
     public const string DefaultToggleEdit = "Ctrl+Shift+F", DefaultToggleVisible = "Ctrl+Shift+H", DefaultDebugMark = "Ctrl+Shift+M";
 
-    /// <summary>PRD v3.1 §7.2 (CFG-V31-03). The arrows need the key names front D adds to <see cref="Hotkey.TryParse"/>.</summary>
+    /// <summary>PRD v3.1 §7.2 (CFG-V31-03). <see cref="Hotkey.TryParse"/> reads the arrow keys (Up, Down, Left, Right).</summary>
     public const string DefaultTogglePage = "Ctrl+Shift+P", DefaultStintPlus = "Ctrl+Shift+Up", DefaultStintMinus = "Ctrl+Shift+Down",
         DefaultStintAuto = "Ctrl+Shift+0";
 

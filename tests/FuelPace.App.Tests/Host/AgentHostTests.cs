@@ -245,7 +245,7 @@ public sealed class AgentHostTests
         Assert.Equal(RaceInfo.ProfileKey, s.ProfileKey);
     }
 
-    [Fact] // PRD v3.1 Wave 0: the page and stint hotkeys; the arrows wait for front D's parser without a failure report
+    [Fact] // PRD v3.1 §7.2: the page and stint hotkeys, the arrows of Ctrl+Shift+Up/Down included
     public async Task V31_hotkeys_are_registered_and_the_stops_config_reaches_the_pipeline()
     {
         using var rig = new HostRig();
@@ -255,6 +255,8 @@ public sealed class AgentHostTests
         rig.Start();
 
         Assert.Equal(Parse(HotkeySettings.DefaultTogglePage), rig.Hotkeys.Registered[AgentHost.HotkeyTogglePage]);
+        Assert.Equal(Parse(HotkeySettings.DefaultStintPlus), rig.Hotkeys.Registered[AgentHost.HotkeyStintPlus]);
+        Assert.Equal(Parse(HotkeySettings.DefaultStintMinus), rig.Hotkeys.Registered[AgentHost.HotkeyStintMinus]);
         Assert.Equal(Parse(HotkeySettings.DefaultStintAuto), rig.Hotkeys.Registered[AgentHost.HotkeyStintAuto]);
         Assert.Empty(rig.Tray.Notifications);
         Assert.DoesNotContain(rig.Events("HotkeyRegistered"), e => Int(e, "ok") == 0);

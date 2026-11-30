@@ -494,10 +494,10 @@ public sealed partial class AgentHost : IDisposable
         Register(HotkeyToggleVisible, h.ToggleVisible);
         if (_debugMode) Register(HotkeyDebugMark, h.DebugMark);
         // PRD v3.1 §7.2: the page and stint commands, reported like the others when one cannot be registered or parsed.
-        RegisterCommand(HotkeyTogglePage, h.TogglePage, HotkeySettings.DefaultTogglePage);
-        RegisterCommand(HotkeyStintPlus, h.StintPlus, HotkeySettings.DefaultStintPlus);
-        RegisterCommand(HotkeyStintMinus, h.StintMinus, HotkeySettings.DefaultStintMinus);
-        RegisterCommand(HotkeyStintAuto, h.StintAuto, HotkeySettings.DefaultStintAuto);
+        Register(HotkeyTogglePage, h.TogglePage);
+        Register(HotkeyStintPlus, h.StintPlus);
+        Register(HotkeyStintMinus, h.StintMinus);
+        Register(HotkeyStintAuto, h.StintAuto);
         _hotkeyFailures = [.. failures];
         if (failures.Count > 0 && !_hotkeysNotified)
         {
@@ -519,16 +519,6 @@ public sealed partial class AgentHost : IDisposable
             if (ok) return;
             failures.Add(text);
             _log.Text(DiagLevel.Warn, "input", $"hotkey {text} not registered (in use by another program?)");
-        }
-
-        // A text that does not parse is a failure like any other. The one exception is a default this build's parser
-        // cannot read (the arrow keys of Ctrl+Shift+Up/Down before front D's Hotkey.TryParse is merged): it is only
-        // logged, not reported to the driver as "in use". With the arrows known this branch is never taken.
-        void RegisterCommand(int id, string text, string defaultText)
-        {
-            if (text == defaultText && !Hotkey.TryParse(defaultText, out _))
-                _log.Text(DiagLevel.Info, "input", $"hotkey {text} not registered (key not known to this build)");
-            else Register(id, text);
         }
     }
 
