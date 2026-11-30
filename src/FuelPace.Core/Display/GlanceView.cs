@@ -66,12 +66,12 @@ public record struct GlanceView
     /// <summary>COMB: liters, 1 decimal; NaN = "—".</summary>
     public float Fuel;
 
-    /// <summary>"dá N v": (C − res) / MÉD (PRD v3.1 §3: 1 decimal, rounded down; Wave 0 still fills the whole v3 number);
-    /// NaN = "—".</summary>
+    /// <summary>"dá N v": (C − res) / MÉD (PRD v3.1 §3: 1 decimal, rounded down; the compact and inactive panels draw the
+    /// whole laps); NaN = "—".</summary>
     public float LapsPossible;
 
-    /// <summary>"faltam N": L_rest (PRD v3.1 §3: 1 decimal, rounded up; Wave 0 still fills ceil(L_rest)), or the stint
-    /// laps left when <see cref="IsStint"/>; NaN = "—".</summary>
+    /// <summary>"faltam N": L_rest (PRD v3.1 §3: 1 decimal, rounded up), or the stint laps left when <see cref="IsStint"/>;
+    /// NaN = "—".</summary>
     public float LapsRemaining;
 
     public bool IsStint;
