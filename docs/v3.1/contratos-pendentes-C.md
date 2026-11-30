@@ -19,6 +19,14 @@ Nenhum tipo ou assinatura da Onda 0 mudou. `CommandRouter`, `PageController` e `
   - `HostRig.Wheel`, passado ao host;
   - `FakeSurface.LastHash`, o `ContentHash` da última lista desenhada.
 
+## Rodada de correção 1
+
+- `StopsState.InCar` (bool, novo campo de contrato, aditivo): o piloto está no carro (`IsOnTrack && !IsReplayPlaying`). Preenchido no `TelemetryPipeline.RunStrategy`, junto de `OnPitRoad`/`Caution` (uma linha, marcada "front C"). A frente A foi avisada para preencher o mesmo campo; a integração resolve a sobreposição.
+- `IpcServerContext.Disconnected` (`CancellationToken`, aditivo, em `Ipc/IpcServer.cs`): cancelado quando o cliente desconecta ou o servidor para. Ao lado dele, `IpcServer.Client.Closed`.
+- `IWheelButtons.SetBoundDevices(IReadOnlyCollection<Guid>)` (membro novo da interface da frente C): o host informa os dispositivos ligados, no início e quando `WheelButtons` muda.
+- `WheelButtonReader.DevicesChanged()` (público, qualquer thread) e `FallbackSteps = 600`. O `RescanSteps` foi removido. O `Program.cs` liga `WM_DEVICECHANGE`/`DBT_DEVNODES_CHANGED` a `DevicesChanged()`.
+- `internal bool AgentHost.LearnPending` (testes).
+
 ## Removido
 
 - `AgentHost.RegisterV31`. Os quatro atalhos novos passam pelo mesmo registro dos outros. A única exceção é um texto padrão que o parser deste build não lê: ele só vai para o log. Depois do merge da frente D (setas no `Hotkey.TryParse`), esse caminho nunca é tomado e pode sair.
