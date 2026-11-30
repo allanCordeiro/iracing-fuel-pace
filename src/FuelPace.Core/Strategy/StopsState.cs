@@ -68,7 +68,8 @@ public struct StopsState
     /// <summary>For the UI's page controller (§7.1): the car is on pit road / a caution is out.</summary>
     public bool OnPitRoad, Caution;
 
-    /// <summary>The driver is in the car (<c>IsOnTrack</c>, not a replay): DP4's page 2 on pit road needs it (front C).</summary>
+    /// <summary>DP4: the driver is in the car (<c>IsOnTrack</c> and not watching a replay). While a teammate drives,
+    /// <see cref="OnPitRoad"/> may follow the car into the pits: without this, nothing about the page changes.</summary>
     public bool InCar;
 
     public StopsPills Pills;

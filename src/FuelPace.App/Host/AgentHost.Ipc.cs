@@ -12,6 +12,29 @@ namespace FuelPace.App.Host;
 public sealed partial class AgentHost
 {
     private static readonly TimeSpan UiRequestTimeout = TimeSpan.FromSeconds(5);
+    /// <summary>DP6: how long a <see cref="LearnButton"/> waits for a press.</summary>
+    internal static readonly TimeSpan LearnTimeout = TimeSpan.FromSeconds(10);
+    private readonly Lock _learnGate = new();
+    private volatile LearnRequest? _learn;
+
+    /// <summary>A <see cref="LearnButton"/> is waiting for a press (tests).</summary>
+    internal bool LearnPending => _learn is not null;
+
+    private sealed class LearnRequest(OverlayCommand command, IpcServerContext ctx)
+    {
+        public readonly OverlayCommand Command = command;
+        public readonly IpcServerContext Ctx = ctx;
+        public ITimer? Timer;
+        public CancellationTokenRegistration OnDisconnect;
+
+        /// <summary>Under <c>_learnGate</c>: the request is over (answered, replaced or the host stops). <c>Unregister</c>, not
+        /// <c>Dispose</c>: Dispose would wait for a running disconnect callback, which waits for the gate.</summary>
+        public void End()
+        {
+            Timer?.Dispose();
+            OnDisconnect.Unregister();
+        }
+    }
     private readonly Lock _sessionGate = new();
     private SessionChanged? _lastSessionSent;
     internal const string SettingsUnreadableText = "configurações ainda não puderam ser lidas; tente novamente";
@@ -72,6 +95,9 @@ public sealed partial class AgentHost
             case CreateBundle b:
                 _io.Enqueue(() => CreateBundleNow(b.IncludeRecordings, ctx));
                 break;
+            case LearnButton l:
+                StartLearn(l.Command, ctx);
+                break;
             case ShowSettingsRequest:
                 _log.Text(DiagLevel.Info, "app", "another Agent instance asked for the Settings window");
                 _sys.LaunchSettings();
@@ -79,6 +105,81 @@ public sealed partial class AgentHost
             default:
                 _log.Text(DiagLevel.Warn, "ipc", $"client {ctx.ClientId}: unexpected {m.GetType().Name} ignored");
                 break;
+        }
+    }
+
+    /// <summary>
+    /// DP6 "aprender": the next wheel button pressed answers <see cref="ButtonLearned"/> (0-based index), or
+    /// <see cref="ButtonLearnTimeout"/> after <see cref="LearnTimeout"/>: exactly one answer per request. A new request
+    /// replaces a waiting one silently (the replaced one gets no answer; the Settings window ignores rows no longer
+    /// waiting); a client that disconnects drops its request, so bound presses work again at once. The binding itself is
+    /// saved by the Settings window with the next <see cref="UpdateSettings"/>.
+    /// </summary>
+    private void StartLearn(OverlayCommand command, IpcServerContext ctx)
+    {
+        var req = new LearnRequest(command, ctx);
+        using (_learnGate.EnterScope())
+        {
+            _learn?.End();
+            _learn = req;
+            req.Timer = _clock.CreateTimer(_ => LearnTimedOut(req), null, LearnTimeout, Timeout.InfiniteTimeSpan);
+        }
+        _log.Text(DiagLevel.Info, "input", "learning a wheel button for " + command);
+        // Outside the gate: an already disconnected client runs the callback right here.
+        var reg = ctx.Disconnected.Register(() => LearnAbandoned(req));
+        using (_learnGate.EnterScope())
+        {
+            if (ReferenceEquals(_learn, req)) req.OnDisconnect = reg;
+            else reg.Unregister(); // replaced meanwhile (Unregister: see LearnRequest.End)
+        }
+    }
+
+    private void LearnAbandoned(LearnRequest req)
+    {
+        using (_learnGate.EnterScope())
+        {
+            if (!ReferenceEquals(_learn, req)) return;
+            _learn = null;
+            req.Timer?.Dispose();
+        }
+        _log.Text(DiagLevel.Info, "input", "wheel button learn dropped: its client disconnected");
+    }
+
+    private void LearnTimedOut(LearnRequest req)
+    {
+        using (_learnGate.EnterScope())
+        {
+            if (!ReferenceEquals(_learn, req)) return;
+            _learn = null;
+            req.End();
+        }
+        _log.Text(DiagLevel.Info, "input", "no wheel button pressed for " + req.Command);
+        Reply(req.Ctx, new ButtonLearnTimeout(req.Command));
+    }
+
+    /// <summary>The wheel thread: true when the press answered a pending <see cref="LearnButton"/>.</summary>
+    private bool TryCompleteLearn(Guid device, int button)
+    {
+        if (_learn is null) return false;
+        LearnRequest? req;
+        using (_learnGate.EnterScope())
+        {
+            req = _learn;
+            if (req is null) return false;
+            _learn = null;
+            req.End();
+        }
+        _log.Text(DiagLevel.Info, "input", $"wheel button {button} learned for {req.Command}");
+        Reply(req.Ctx, new ButtonLearned(req.Command, device, button));
+        return true;
+    }
+
+    private void CancelLearn()
+    {
+        using (_learnGate.EnterScope())
+        {
+            _learn?.End();
+            _learn = null;
         }
     }
 

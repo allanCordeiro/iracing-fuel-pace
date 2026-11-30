@@ -88,9 +88,12 @@ public sealed class FakeSurface : IOverlaySurface
     public void SetBounds(PixelRect r) { using (_gate.EnterScope()) _bounds.Add(r); }
 
     public List<string> LastTexts { get; private set; } = [];
+    /// <summary>The <see cref="DrawList.ContentHash"/> of the last list rendered.</summary>
+    public long LastHash { get; private set; }
 
     public void Render(DrawList list)
     {
+        LastHash = list.ContentHash;
         var texts = new List<string>();
         foreach (var c in list.Commands)
             if (c.Kind == CommandKind.Text) texts.Add(new string(list.TextOf(in c)));
