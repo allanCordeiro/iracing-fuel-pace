@@ -1,0 +1,205 @@
+using FuelPace.Core.Strategy;
+
+namespace FuelPace.Tests.Strategy;
+
+/// <summary>PRD v3.1 §4.2, §6.1–6.3 and §12 (V31-3, V31-4): the race page's raw numbers (the RaceViewBuilder rounds them).</summary>
+public class RaceOutlookTests
+{
+    /// <summary>The §12 fixture: res 0.5, cap 100 → U 99.5, MÉD 2.37, lim 2.23, on the line.</summary>
+    static OutlookInput Fixture(double fuelL, double lapsToFlag) => new()
+    {
+        FuelL = fuelL, ReserveL = 0.5, UsableTankL = 99.5, LapsToFlag = lapsToFlag, MeanL = 2.37, LapDistPct = 0,
+        FeasibleMinL = 2.23, FuelVsTimeB = double.NaN, PitLossS = double.NaN, SplashMarginLaps = 1,
+        FreeTankAtBoxL = double.NaN, Stints = StintHistory.None,
+    };
+
+    [Fact]
+    public void V31_3_many_stops()
+    {
+        var o = RaceOutlookCalculator.Compute(Fixture(60, 300));
+        Assert.True(o.Available);
+        Assert.Equal(300, o.LapsToFlag, 9);
+        Assert.Equal(651.5, o.NeedL, 9);
+        Assert.Equal(6.548, o.StopsExact, 3);
+        Assert.Equal(7, o.Stops);
+        Assert.True(double.IsNaN(o.SpareL));
+        Assert.Equal(2.188, o.MinusOneTargetL, 3);
+        Assert.Equal(7.7, o.MinusOnePct, 1);
+        Assert.False(o.MinusOneFeasible);
+        Assert.Equal(7, o.WindowOpensIn);
+        Assert.Equal(25, o.WindowClosesIn);
+        Assert.False(o.WindowOpen);
+        Assert.Equal(NextFill.Full, o.Next);
+        Assert.True(double.IsNaN(o.NextLiters));
+    }
+
+    [Fact]
+    public void V31_4_final_splash()
+    {
+        var o = RaceOutlookCalculator.Compute(Fixture(81, 60));
+        Assert.Equal(61.7, o.NeedL, 9);
+        Assert.Equal(0.620, o.StopsExact, 3);
+        Assert.Equal(1, o.Stops);
+        Assert.Equal(1.342, o.MinusOneTargetL, 3);
+        Assert.Equal(43.4, o.MinusOnePct, 1);
+        Assert.False(o.MinusOneFeasible);
+        Assert.Equal(19, o.WindowOpensIn);
+        Assert.Equal(33, o.WindowClosesIn);
+        Assert.Equal(NextFill.Liters, o.Next);
+        Assert.Equal(64.07, o.NextLiters, 9);
+    }
+
+    [Fact] // V31-5's page 2: C 74, Lr 34 → PARADAS 1 (0.1), PRÓX 9.45 → 10 L
+    public void V31_5_one_short_stop()
+    {
+        var o = RaceOutlookCalculator.Compute(Fixture(74, 34));
+        Assert.Equal(7.08, o.NeedL, 9);
+        Assert.Equal(0.0712, o.StopsExact, 4);
+        Assert.Equal(1, o.Stops);
+        Assert.Equal(NextFill.Liters, o.Next);
+        Assert.Equal(9.45, o.NextLiters, 9);
+    }
+
+    [Fact] // §6.1: P = 0 → SEM PARADA, sobra (C − res) − Lr × MÉD; no −1 parada, no window, no next fill
+    public void No_stop_reports_spare()
+    {
+        var o = RaceOutlookCalculator.Compute(Fixture(98, 40));
+        Assert.True(o.Available);
+        Assert.Equal(0, o.Stops);
+        Assert.Equal(0, o.NeedL);
+        Assert.Equal(0, o.StopsExact);
+        Assert.Equal(97.5 - 40 * 2.37, o.SpareL, 9);
+        Assert.True(double.IsNaN(o.MinusOneTargetL));
+        Assert.True(double.IsNaN(o.MinusOnePct));
+        Assert.False(o.MinusOneFeasible);
+        Assert.True(double.IsNaN(o.GainS) && double.IsNaN(o.CostS));
+        Assert.Equal(-1, o.WindowOpensIn);
+        Assert.Equal(-1, o.WindowClosesIn);
+        Assert.False(o.WindowOpen);
+        Assert.Equal(NextFill.None, o.Next);
+    }
+
+    [Fact] // §6.3: an opening at or below zero means the window is already open
+    public void Window_open_when_opening_is_due()
+    {
+        // Lr 50, C 60: Need 118.5 − 59.5 = 59 → P 1; opens in ceil(50 − 99.5 / 2.37) = ceil(8.02) = 9
+        Assert.False(RaceOutlookCalculator.Compute(Fixture(60, 50)).WindowOpen);
+        // Lr 40: opens in ceil(40 − 41.98) = −1 → open; still closes in floor(25.105 − 1) + 1 = 25
+        var o = RaceOutlookCalculator.Compute(Fixture(60, 40));
+        Assert.True(o.WindowOpensIn <= 0);
+        Assert.True(o.WindowOpen);
+        Assert.Equal(25, o.WindowClosesIn);
+        Assert.Equal(1, o.Stops);
+    }
+
+    [Fact] // §6.3: the final splash never asks for more than the free tank space estimated at the box lap
+    public void Splash_is_capped_by_free_tank_at_box()
+    {
+        var i = Fixture(81, 60);
+        i.FreeTankAtBoxL = 50;
+        var o = RaceOutlookCalculator.Compute(i);
+        Assert.Equal(NextFill.Liters, o.Next);
+        Assert.Equal(50, o.NextLiters, 9);
+
+        i.FreeTankAtBoxL = 80; // room for the whole splash: uncapped
+        Assert.Equal(64.07, RaceOutlookCalculator.Compute(i).NextLiters, 9);
+    }
+
+    [Fact] // §6.2: "vale a pena?" needs the fuel-vs-time fit, the learned pit loss and a feasible −1 parada
+    public void Gain_and_cost_need_fit_and_pit_loss()
+    {
+        var i = Fixture(98, 42.5); // Need 100.725 − 97.5 = 3.225 → P 1; ALVO_0 = 97.5 / 42.5 = 2.294 ≥ 2.23 ✓
+        i.FuelVsTimeB = -11.4;
+        i.PitLossS = 62;
+        var o = RaceOutlookCalculator.Compute(i);
+        Assert.Equal(1, o.Stops);
+        Assert.True(o.MinusOneFeasible);
+        Assert.Equal(62, o.GainS, 9);
+        // the time the saving costs: −b × (MÉD − ALVO_0) × Lr (b is s/L, negative: less fuel, slower)
+        Assert.Equal(11.4 * (2.37 - 97.5 / 42.5) * 42.5, o.CostS, 9);
+
+        var noFit = i;
+        noFit.FuelVsTimeB = double.NaN;
+        o = RaceOutlookCalculator.Compute(noFit);
+        Assert.True(o.MinusOneFeasible);
+        Assert.True(double.IsNaN(o.GainS) && double.IsNaN(o.CostS));
+
+        var noLoss = i;
+        noLoss.PitLossS = double.NaN;
+        o = RaceOutlookCalculator.Compute(noLoss);
+        Assert.True(double.IsNaN(o.GainS) && double.IsNaN(o.CostS));
+
+        var infeasible = Fixture(60, 300);
+        infeasible.FuelVsTimeB = -11.4;
+        infeasible.PitLossS = 62;
+        o = RaceOutlookCalculator.Compute(infeasible);
+        Assert.False(o.MinusOneFeasible);
+        Assert.True(double.IsNaN(o.GainS) && double.IsNaN(o.CostS));
+    }
+
+    [Fact] // §6.2: the ✓ compares the values rounded to 0.01 (V31-R3: in decimal, not on the double)
+    public void Minus_one_feasibility_compares_rounded_values()
+    {
+        var i = Fixture(98, 43.7); // ALVO_0 = 97.5 / 43.7 = 2.2311 → 2.23 ≥ 2.23
+        var o = RaceOutlookCalculator.Compute(i);
+        Assert.Equal(1, o.Stops);
+        Assert.True(o.MinusOneFeasible);
+        i.LapsToFlag = 43.8; // 2.2260 → 2.23 too
+        Assert.True(RaceOutlookCalculator.Compute(i).MinusOneFeasible);
+        i.LapsToFlag = 43.9; // 2.2210 → 2.22
+        Assert.False(RaceOutlookCalculator.Compute(i).MinusOneFeasible);
+    }
+
+    [Fact] // Review Focus 4: no usable tank → nothing on page 2 depends on a division by zero
+    public void Unknown_tank_keeps_race_mode_and_blank_outlook()
+    {
+        var stints = new StintHistory { S0 = 2.37f, S1 = float.NaN, S2 = float.NaN, S3 = float.NaN, Count = 1 };
+        foreach (double u in new[] { double.NaN, 0, -3 })
+        {
+            var i = Fixture(60, 300);
+            i.UsableTankL = u;
+            i.Stints = stints;
+            var o = RaceOutlookCalculator.Compute(i);
+            Assert.False(o.Available);
+            Assert.Equal(-1, o.Stops);
+            Assert.True(double.IsNaN(o.NeedL) && double.IsNaN(o.StopsExact) && double.IsNaN(o.MinusOneTargetL));
+            Assert.Equal(-1, o.WindowOpensIn);
+            Assert.Equal(NextFill.None, o.Next);
+            Assert.Equal(stints, o.Stints); // §6.5: the page stays reachable; the stint history does not need U
+        }
+    }
+
+    [Fact] // §6.5: no Lr or no MÉD → "—"
+    public void Missing_laps_or_mean_is_blank()
+    {
+        var i = Fixture(60, double.NaN);
+        Assert.False(RaceOutlookCalculator.Compute(i).Available);
+        i = Fixture(60, 0);
+        Assert.False(RaceOutlookCalculator.Compute(i).Available);
+        i = Fixture(60, 300);
+        i.MeanL = double.NaN;
+        Assert.False(RaceOutlookCalculator.Compute(i).Available);
+        i = Fixture(double.NaN, 300);
+        Assert.False(RaceOutlookCalculator.Compute(i).Available);
+    }
+
+    [Fact] // §6.5: the "~" of a caution estimate passes straight through, and so does the stint history
+    public void Estimate_and_stints_pass_through()
+    {
+        var i = Fixture(60, 300);
+        i.IsEstimate = true;
+        i.Stints = new StintHistory { S0 = 2.41f, S1 = 2.39f, S2 = float.NaN, S3 = float.NaN, Count = 2, LastIsCurrent = true };
+        var o = RaceOutlookCalculator.Compute(i);
+        Assert.True(o.IsEstimate);
+        Assert.Equal(i.Stints, o.Stints);
+    }
+
+    [Fact] // V31-R3: a whole number of tanks that floating point puts a hair above does not add a stop
+    public void Stops_ceiling_tolerates_floating_point()
+    {
+        // Need exactly one tank: Lr × MÉD − usable = 99.5 with Lr = (99.5 + 59.5) / 2.37
+        var i = Fixture(60, (99.5 + 59.5) / 2.37);
+        var o = RaceOutlookCalculator.Compute(i);
+        Assert.Equal(1, o.Stops);
+    }
+}
