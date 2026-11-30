@@ -297,9 +297,9 @@ public sealed partial class AgentHost : IDisposable
     }
 
     /// <summary>
-    /// PRD v3.1 §7.1: the page controller sees pit road and caution only when a render runs, and the views (the dirty flag)
-    /// need not change when they do (a caution start, say). So a change of either asks for a render. Once per strategy
-    /// publish; allocation-free.
+    /// PRD v3.1 §7.1: the page controller sees pit road, caution and the driver in the car (DP4) only when a render runs,
+    /// and the views (the dirty flag) need not change when they do (a caution start, or a driver swap in the pit box). So a
+    /// change of any of them asks for a render. Once per strategy publish; allocation-free.
     /// </summary>
     private void WatchPageTriggers()
     {
@@ -307,7 +307,7 @@ public sealed partial class AgentHost : IDisposable
         if (n == _seenPublishes) return;
         _seenPublishes = n;
         var stops = _pipeline.Overlay.Read().Stops;
-        int bits = (stops.OnPitRoad ? 1 : 0) | (stops.Caution ? 2 : 0);
+        int bits = (stops.OnPitRoad ? 1 : 0) | (stops.Caution ? 2 : 0) | (stops.InCar ? 4 : 0);
         if (bits == _pageTriggers) return;
         _pageTriggers = bits;
         _scheduler.InvalidateOptions();

@@ -123,6 +123,39 @@ public sealed class AgentHostCommandTests
         Assert.True(rig.Surface.Visible);
     }
 
+    [Fact] // integration (v3.1): a driver swap on pit road (pit road unchanged, InCar flips) asks for a render by itself
+    public void A_driver_swap_on_pit_road_renders_without_any_view_change()
+    {
+        using var rig = new HostRig(); // auto-hide on, the default
+        // From frame 600 the car sits on pit road; from 900 it does not move (fuel, position and lap frozen: only the clock
+        // runs) and from 1000 the driver is out of the car. Nothing in the views changes at 1000: only Stops.InCar does.
+        var list = SyntheticRace.Frames(3, false).Take(1500).ToArray();
+        for (int i = 600; i < list.Length; i++) list[i].OnPitRoad = true;
+        for (int i = 900; i < list.Length; i++)
+        {
+            double t = list[i].SessionTime, remain = list[i].SessionTimeRemain;
+            list[i] = list[899];
+            list[i].SessionTime = t;
+            list[i].SessionTimeRemain = remain;
+            if (i >= 1000) list[i].IsOnTrack = false;
+        }
+        var src = new FakeSource(SyntheticIbt.Write(rig.TempFile(".ibt"), SyntheticRace.Yaml, list), rig.Clock, gated: true);
+        rig.Sources.Then(() => src);
+        rig.Start();
+
+        RunTo(rig, src, 950, pit: true, caution: false);
+        Assert.True(rig.Host.LastRendered.Stops.InCar);
+        Assert.Equal(OverlayPage.Race, rig.Host.LastRenderedPage);
+        Assert.Contains("P2", rig.Surface.LastTexts); // B's race layout with its pill, drawn normally on pit road (DP4)
+        Assert.True(rig.Surface.Visible);
+
+        src.Allow(1400 - src.Consumed);
+        rig.Settle(src, 1400);
+        rig.WaitUntil(() => !rig.Host.LastRendered.Stops.InCar, "a render after the driver left the car", pump: Tick);
+        rig.Ui.Drain();
+        Assert.Equal(OverlayPage.Stint, rig.Host.LastRenderedPage); // out of the car: the inactive page 1, as in v3
+    }
+
     [Theory] // PRD v3.1 V31-8 / CFG-V31-02: caution and green; with both rules off nothing switches by itself
     [InlineData(true)]
     [InlineData(false)]
