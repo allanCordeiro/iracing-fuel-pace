@@ -32,19 +32,19 @@ public sealed class GlancePreviewsTests
     public void Previews_use_the_V3_3_numbers()
     {
         var red = Texts(Get("vermelho"));
-        foreach (var t in new[] { "ECONOMIZE", "0.08", "−3%", "2.38", "2.39", "2.37", "74.0", " L · dá 31 v · faltam 32", "ALVO", "2.30" })
+        foreach (var t in new[] { "ECONOMIZE", "0.08", "−3%", "2.38", "2.39", "2.37", "74.0", " L · dá 31.0 v · faltam 32.0", "ALVO", "2.30" })
             Assert.Contains(t, red);
         Assert.Equal((sbyte)8, Get("vermelho").View.BarMarkerQ);
         Assert.Equal((sbyte)9, Get("vermelho").View.BarGhostQ);
 
         var blue = Texts(Get("azul"));
-        foreach (var t in new[] { "OK", "FOLGA", "2.7", "L", "2.36", "2.37", " L · dá 31 v · faltam 30", "ATÉ", "2.45" })
+        foreach (var t in new[] { "OK", "FOLGA", "2.7", "L", "2.36", "2.37", " L · dá 31.0 v · faltam 30.0", "ATÉ", "2.45" })
             Assert.Contains(t, blue);
         Assert.Equal((sbyte)-9, Get("azul").View.BarMarkerQ);
         Assert.Equal((sbyte)-8, Get("azul").View.BarGhostQ);
 
         var pit = Texts(Get("pit"));
-        foreach (var t in new[] { "PIT", "FALTAM", "2.3", " L · dá 31 v", "faltam 34", "alvo 2.16 ·", "MÍN", "2.23" })
+        foreach (var t in new[] { "PIT", "FALTAM", "2.3", " L · dá 31.0 v", "faltam 34.0", "alvo 2.16 ·", "MÍN", "2.23" })
             Assert.Contains(t, pit);
         Assert.False(Get("pit").View.ShowBar);
 
@@ -146,6 +146,117 @@ public sealed class GlancePreviewsTests
         {
             string committed = File.ReadAllText(Path.Combine(dir, name + ".svg")).ReplaceLineEndings("\n");
             Assert.Equal(GlancePreviews.Svg(Get(name)), committed);
+        }
+    }
+
+    // ---- PRD v3.1 V31-12: the three stops-mode previews ----
+
+    static readonly string[] ExpectedV31 = ["p1-stint-azul", "p1-stint-vermelho", "p2-prova"];
+
+    static GlancePreview GetV31(string name) => GlancePreviews.V31.Single(p => p.Name == name);
+
+    static string[] V31Texts(GlancePreview p)
+    {
+        var d = new DrawList();
+        if (p.Race is { } r) RaceLayout.Build(in r, p.Options, new FixedMetricsMeasurer(), d);
+        else { var v = p.View; GlanceLayout.Build(in v, p.Options, new FixedMetricsMeasurer(), d); }
+        var list = new List<string>();
+        foreach (var c in d.Commands)
+            if (c.Kind == CommandKind.Text) list.Add(new string(d.TextOf(in c)));
+        return [.. list];
+    }
+
+    [Fact]
+    public void V31_previews_are_the_three_of_the_spec()
+    {
+        Assert.Equal(ExpectedV31, GlancePreviews.V31.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void V31_2_blue_preview_has_the_page_one_numbers()
+    {
+        var p = GetV31("p1-stint-azul");
+        var v = p.View;
+        Assert.Equal((true, 41.1f, 41.0f, BoxLevel.Neutral), (v.IsStops, v.LapsPossible, v.BoxIn, v.Box));
+        Assert.Equal((DecisionKind.Ok, 0.3f, 2.38f, 0.05f), (v.Decision, v.DecisionValue, v.Target, v.PlusOneSave));
+        var t = V31Texts(p);
+        foreach (var s in new[] { "OK", "FOLGA", "0.3", "+1 v −0.05", "98.0", " L · dá 41.1 v · ", "BOX", " em 41.0", "ATÉ", "2.38", "JANELA", "REC 4/9" })
+            Assert.Contains(s, t);
+    }
+
+    [Fact]
+    public void V31_2_red_preview_is_after_plus_one()
+    {
+        var p = GetV31("p1-stint-vermelho");
+        var v = p.View;
+        Assert.Equal((DecisionKind.Economize, 0.05f, (sbyte)-2, 2.32f), (v.Decision, v.DecisionValue, v.ComplementPct, v.Target));
+        Assert.Equal((sbyte)5, v.BarMarkerQ);
+        Assert.Equal(42.0f, v.BoxIn);
+        var t = V31Texts(p);
+        foreach (var s in new[] { "ECONOMIZE", "0.05", "−2%", " em 42.0", "ALVO", "2.32" })
+            Assert.Contains(s, t);
+        Assert.DoesNotContain(t, x => x.StartsWith("+1 v"));
+    }
+
+    [Fact]
+    public void V31_3_page_two_preview_has_the_race_numbers()
+    {
+        var p = GetV31("p2-prova");
+        var r = p.Race!.Value;
+        Assert.Equal((RaceHeadline.Stops, (short)7, 6.6f, (short)652), (r.Headline, r.Stops, r.StopsExact, r.NeedL));
+        var t = V31Texts(p);
+        foreach (var s in new[] { "PARADAS", "7", "(6.6)", "faltam 652 L", "−1 PARADA", "2.19", "−8%", "✗", "7–25 v", "CHEIO", "2.37 · 2.41 · 2.39*", "P2" })
+            Assert.Contains(s, t);
+    }
+
+    [Fact]
+    public void V31_inputs_make_the_views()
+    {
+        var blue = GlancePreviews.V31Inputs["p1-stint-azul"];
+        Assert.Equal(98.0, blue.FuelL);
+        Assert.Equal(GetV31("p1-stint-azul").View, GlanceViewBuilder.Build(in blue, GlancePreviews.SampleConfig));
+        var red = GlancePreviews.V31Inputs["p1-stint-vermelho"];
+        Assert.Equal(GetV31("p1-stint-vermelho").View, GlanceViewBuilder.Build(in red, GlancePreviews.SampleConfig));
+        var race = GlancePreviews.V31Inputs["p2-prova"];
+        Assert.Equal(GetV31("p2-prova").Race, RaceViewBuilder.Build(in race));
+    }
+
+    [Fact]
+    public void V31_previews_are_written_without_error()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "fuelpace-v31-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            int n = GlancePreviews.WriteAllV31(dir);
+            Assert.Equal(3, n);
+            var files = Directory.GetFiles(dir).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
+            Assert.Equal(ExpectedV31.Select(e => e + ".svg").Order(StringComparer.Ordinal), files);
+            foreach (var f in Directory.GetFiles(dir))
+            {
+                string svg = File.ReadAllText(f);
+                Assert.StartsWith("<svg", svg);
+                Assert.Contains("#3A4552", svg);
+            }
+            Assert.Contains("PARADAS", File.ReadAllText(Path.Combine(dir, "p2-prova.svg")));
+            Assert.Contains("BOX", File.ReadAllText(Path.Combine(dir, "p1-stint-azul.svg")));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void Committed_V31_previews_match_the_generator()
+    {
+        string repo = AppContext.BaseDirectory;
+        while (repo.Length > 0 && !File.Exists(Path.Combine(repo, "FuelPace.sln"))) repo = Path.GetDirectoryName(repo) ?? "";
+        Assert.NotEqual("", repo);
+        string dir = Path.Combine(repo, "docs", "v3.1", "preview");
+        foreach (var name in ExpectedV31)
+        {
+            string committed = File.ReadAllText(Path.Combine(dir, name + ".svg")).ReplaceLineEndings("\n");
+            Assert.Equal(GlancePreviews.Svg(GetV31(name)), committed);
         }
     }
 }

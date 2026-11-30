@@ -5,7 +5,7 @@ using FuelPace.Core.Strategy;
 namespace FuelPace.App.Overlay;
 
 /// <summary>One v3 review preview: a fixed view and options.</summary>
-public sealed record GlancePreview(string Name, GlanceView View, OverlayViewOptions Options);
+public sealed record GlancePreview(string Name, GlanceView View, OverlayViewOptions Options, RaceView? Race = null);
 
 /// <summary>
 /// The v3 review previews (PRD v3 V3-10, §11.4): the four mocks (screens 9–12) with the V3-3 numbers, plus the edge cases
@@ -42,8 +42,17 @@ public static class GlancePreviews
         LastLapTimeS = double.NaN, MeanLapTimeS = double.NaN, BaselineLapTimeS = double.NaN, Insight = new Insight(InsightKind.None),
     };
 
+    /// <summary>
+    /// PRD v3.1 V31-2 and V31-3 (fixture: res 0.5, cap 100, MÉD 2.37, lim 2.23): the engine and planner outputs behind
+    /// <c>p1-stint-azul</c> (C 98.0, X = 140), <c>p1-stint-vermelho</c> (after +1: X = 141) and <c>p2-prova</c> (Lr 300, C 60.0).
+    /// </summary>
+    public static IReadOnlyDictionary<string, OverlayState> V31Inputs { get; } = BuildV31Inputs();
+
     /// <summary>The previews; declared after the inputs above, which the static initializers must have set first.</summary>
     public static IReadOnlyList<GlancePreview> All { get; } = Build();
+
+    /// <summary>The three PRD v3.1 previews (V31-12), built by the builders from <see cref="V31Inputs"/>.</summary>
+    public static IReadOnlyList<GlancePreview> V31 { get; } = BuildV31();
 
     static Dictionary<string, OverlayState> BuildInputs()
     {
@@ -75,6 +84,57 @@ public static class GlancePreviews
         return new(StringComparer.Ordinal) { ["vermelho"] = red, ["azul"] = blue, ["pit"] = pit, ["compacto"] = compact };
     }
 
+    static Dictionary<string, OverlayState> BuildV31Inputs()
+    {
+        const double N = double.NaN;
+        OverlayState Page(SignalState state, double lr, double plusOne, int x, StopsPills pills) => new()
+        {
+            State = state, FuelL = 98.0, LapsRemaining = lr, LapProjectionL = 2.37, LastLapL = 2.37, MeanL = 2.37,
+            TargetL = 97.5 / lr, FeasibleMinL = 2.23, AutonomyLaps = N, AutonomyMin = N, PaceS = 80.14, FuelVsTimeB = N,
+            LastLapTimeS = 79.51, MeanLapTimeS = 80.14, BaselineLapTimeS = 80.12, Recording = true, RecValid = 4, RecTotal = 9,
+            Insight = new Insight(InsightKind.None),
+            Stops = new StopsState
+            {
+                Mode = PlanMode.Stops, PlanMeanL = 2.37, BoxLapsRemaining = lr, PlusOneSaveL = plusOne, BoxLap = x,
+                BoxLapManual = x != 140, Pills = pills, Outlook = RaceOutlook.None,
+            },
+        };
+        var blue = Page(SignalState.Blue, 41, 2.37 - 97.5 / 42, 140, StopsPills.Window);
+        var red = Page(SignalState.Red, 42, N, 141, StopsPills.Window);
+        var race = new OverlayState
+        {
+            State = SignalState.NotFeasible, FuelL = 98.0, LapsRemaining = 300, MeanL = 2.37, LapProjectionL = 2.37, LastLapL = 2.37,
+            TargetL = N, FeasibleMinL = 2.23, AutonomyLaps = N, AutonomyMin = N, PaceS = 80.14, FuelVsTimeB = N,
+            LastLapTimeS = N, MeanLapTimeS = N, BaselineLapTimeS = N, Insight = new Insight(InsightKind.None),
+            Stops = new StopsState
+            {
+                Mode = PlanMode.Stops, PlanMeanL = 2.37, BoxLapsRemaining = 41, PlusOneSaveL = N, BoxLap = 140,
+                Outlook = new RaceOutlook
+                {
+                    LapsToFlag = 300, NeedL = 651.5, StopsExact = 6.548, SpareL = N, MinusOneTargetL = 2.188, MinusOnePct = 7.68,
+                    GainS = N, CostS = N, NextLiters = N, Stops = 7, WindowOpensIn = 7, WindowClosesIn = 25,
+                    MinusOneFeasible = false, WindowOpen = false, Available = true, Next = NextFill.Full,
+                    Stints = new StintHistory { S0 = 2.37f, S1 = 2.41f, S2 = 2.39f, S3 = float.NaN, Count = 3, LastIsCurrent = true },
+                },
+            },
+        };
+        return new(StringComparer.Ordinal) { ["p1-stint-azul"] = blue, ["p1-stint-vermelho"] = red, ["p2-prova"] = race };
+    }
+
+    static List<GlancePreview> BuildV31()
+    {
+        var o = Options();
+        var blue = GlancePreviews.V31Inputs["p1-stint-azul"];
+        var red = GlancePreviews.V31Inputs["p1-stint-vermelho"];
+        var race = GlancePreviews.V31Inputs["p2-prova"];
+        return
+        [
+            new("p1-stint-azul", GlanceViewBuilder.Build(in blue, SampleConfig), o),
+            new("p1-stint-vermelho", GlanceViewBuilder.Build(in red, SampleConfig), o),
+            new("p2-prova", default, o, RaceViewBuilder.Build(in race)),
+        ];
+    }
+
     static List<GlancePreview> Build()
     {
         // V3-3: res 0.5, MÉD 2.37, lim 2.23, C 74.0
@@ -104,7 +164,7 @@ public static class GlancePreviews
             Mode = GlanceMode.Compact, Decision = DecisionKind.None, DecisionValue = float.NaN, ComplementSec = float.NaN, BarSteps = 20,
             BarMarkerQ = GlanceView.BarAbsent, BarGhostQ = GlanceView.BarAbsent,
             LapProj = 2.91f, LapLast = 2.91f, LapAvg = 2.92f, ShowAvg = true,
-            Fuel = 74.0f, LapsPossible = 25, LapsRemaining = float.NaN, Target = float.NaN, FeasibleMin = float.NaN, MinutesPossible = 45,
+            Fuel = 74.0f, LapsPossible = 25.1f, LapsRemaining = float.NaN, Target = float.NaN, FeasibleMin = float.NaN, MinutesPossible = 45,
             Pills = StatusPills.Rec, RecValid = 4, RecTotal = 9,
             LastLapTimeS = float.NaN, MeanLapTimeS = float.NaN, BaselineLapTimeS = float.NaN,
             BoxIn = float.NaN, PlusOneSave = float.NaN,
@@ -144,7 +204,8 @@ public static class GlancePreviews
     {
         var list = new DrawList();
         var v = p.View;
-        GlanceLayout.Build(in v, p.Options, new FixedMetricsMeasurer(), list);
+        if (p.Race is { } r) RaceLayout.Build(in r, p.Options, new FixedMetricsMeasurer(), list);
+        else GlanceLayout.Build(in v, p.Options, new FixedMetricsMeasurer(), list);
         return SvgRenderer.Render(list, Padding, true);
     }
 
@@ -155,5 +216,14 @@ public static class GlancePreviews
         foreach (var p in All)
             File.WriteAllText(Path.Combine(dir, p.Name + ".svg"), Svg(p), new UTF8Encoding(false));
         return All.Count;
+    }
+
+    /// <summary>Writes the PRD v3.1 previews (<c>p1-stint-azul.svg</c>, <c>p1-stint-vermelho.svg</c>, <c>p2-prova.svg</c>); returns the count.</summary>
+    public static int WriteAllV31(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        foreach (var p in V31)
+            File.WriteAllText(Path.Combine(dir, p.Name + ".svg"), Svg(p), new UTF8Encoding(false));
+        return V31.Count;
     }
 }
