@@ -17,11 +17,23 @@ public sealed partial class AgentHost
     private readonly Lock _learnGate = new();
     private volatile LearnRequest? _learn;
 
+    /// <summary>A <see cref="LearnButton"/> is waiting for a press (tests).</summary>
+    internal bool LearnPending => _learn is not null;
+
     private sealed class LearnRequest(OverlayCommand command, IpcServerContext ctx)
     {
         public readonly OverlayCommand Command = command;
         public readonly IpcServerContext Ctx = ctx;
         public ITimer? Timer;
+        public CancellationTokenRegistration OnDisconnect;
+
+        /// <summary>Under <c>_learnGate</c>: the request is over (answered, replaced or the host stops). <c>Unregister</c>, not
+        /// <c>Dispose</c>: Dispose would wait for a running disconnect callback, which waits for the gate.</summary>
+        public void End()
+        {
+            Timer?.Dispose();
+            OnDisconnect.Unregister();
+        }
     }
     private readonly Lock _sessionGate = new();
     private SessionChanged? _lastSessionSent;
@@ -100,18 +112,37 @@ public sealed partial class AgentHost
     /// DP6 "aprender": the next wheel button pressed answers <see cref="ButtonLearned"/> (0-based index), or
     /// <see cref="ButtonLearnTimeout"/> after <see cref="LearnTimeout"/>: exactly one answer per request. A new request
     /// replaces a waiting one silently (the replaced one gets no answer; the Settings window ignores rows no longer
-    /// waiting). The binding itself is saved by the Settings window with the next <see cref="UpdateSettings"/>.
+    /// waiting); a client that disconnects drops its request, so bound presses work again at once. The binding itself is
+    /// saved by the Settings window with the next <see cref="UpdateSettings"/>.
     /// </summary>
     private void StartLearn(OverlayCommand command, IpcServerContext ctx)
     {
         var req = new LearnRequest(command, ctx);
         using (_learnGate.EnterScope())
         {
-            _learn?.Timer?.Dispose();
+            _learn?.End();
             _learn = req;
             req.Timer = _clock.CreateTimer(_ => LearnTimedOut(req), null, LearnTimeout, Timeout.InfiniteTimeSpan);
         }
         _log.Text(DiagLevel.Info, "input", "learning a wheel button for " + command);
+        // Outside the gate: an already disconnected client runs the callback right here.
+        var reg = ctx.Disconnected.Register(() => LearnAbandoned(req));
+        using (_learnGate.EnterScope())
+        {
+            if (ReferenceEquals(_learn, req)) req.OnDisconnect = reg;
+            else reg.Unregister(); // replaced meanwhile (Unregister: see LearnRequest.End)
+        }
+    }
+
+    private void LearnAbandoned(LearnRequest req)
+    {
+        using (_learnGate.EnterScope())
+        {
+            if (!ReferenceEquals(_learn, req)) return;
+            _learn = null;
+            req.Timer?.Dispose();
+        }
+        _log.Text(DiagLevel.Info, "input", "wheel button learn dropped: its client disconnected");
     }
 
     private void LearnTimedOut(LearnRequest req)
@@ -120,7 +151,7 @@ public sealed partial class AgentHost
         {
             if (!ReferenceEquals(_learn, req)) return;
             _learn = null;
-            req.Timer?.Dispose();
+            req.End();
         }
         _log.Text(DiagLevel.Info, "input", "no wheel button pressed for " + req.Command);
         Reply(req.Ctx, new ButtonLearnTimeout(req.Command));
@@ -136,7 +167,7 @@ public sealed partial class AgentHost
             req = _learn;
             if (req is null) return false;
             _learn = null;
-            req.Timer?.Dispose();
+            req.End();
         }
         _log.Text(DiagLevel.Info, "input", $"wheel button {button} learned for {req.Command}");
         Reply(req.Ctx, new ButtonLearned(req.Command, device, button));
@@ -147,7 +178,7 @@ public sealed partial class AgentHost
     {
         using (_learnGate.EnterScope())
         {
-            _learn?.Timer?.Dispose();
+            _learn?.End();
             _learn = null;
         }
     }

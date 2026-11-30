@@ -566,10 +566,11 @@ public sealed partial class AgentHost : IDisposable
         }
     }
 
+    /// <summary>Joins the reader thread (up to its own timeout): called after the I/O queue drained, and not at a Windows
+    /// session end, where the process exit ends the thread and the budget goes to the capture and the log.</summary>
     private void StopWheel()
     {
-        if (_wheel is null) return;
-        _wheel.Pressed -= OnWheelPressed;
+        if (_wheel is null || _sessionEnding) return;
         try { _wheel.Stop(); }
         catch (Exception e) { _log.Exception("input", e); }
     }
@@ -604,12 +605,13 @@ public sealed partial class AgentHost : IDisposable
     }
 
     /// <summary>
-    /// DP4: page 2 is drawn normally with the driver in the car, also on pit road where the engine is INATIVO (no dimming,
-    /// no auto-hide). Out of the car (garage, spectating, no sim) everything is the inactive page 1, as in v3; edit mode
-    /// places page 1, whose chrome it is.
+    /// DP4: page 2 is drawn normally with the driver in the car (<c>Stops.InCar</c>), also on pit road where the engine is
+    /// INATIVO (no dimming, no auto-hide). Out of the car (garage, spectating, a teammate driving, no sim) everything is the
+    /// inactive page 1, as in v3; edit mode places page 1, whose chrome it is.
     /// </summary>
     private OverlayPage PageFor(in OverlayState state) =>
-        _pages.Page == OverlayPage.Race && !_editMode && (state.State != SignalState.Inactive || state.Stops.OnPitRoad)
+        _pages.Page == OverlayPage.Race && !_editMode && state.Stops.InCar
+        && (state.State != SignalState.Inactive || state.Stops.OnPitRoad)
             ? OverlayPage.Race
             : OverlayPage.Stint;
 
@@ -877,7 +879,10 @@ public sealed partial class AgentHost : IDisposable
         bool connected = _simConnected;
         var state = connected ? _pipeline.Overlay.Read() : NoSim;
         LastRendered = state;
-        _pages.Observe(state.Stops.OnPitRoad, state.Stops.Caution, s.Stops.AutoPageOnPit, s.Stops.AutoPageOnCaution);
+        // DP4: only the driver's own pit road and cautions while in the car are triggers (not a teammate's stop).
+        bool inCar = state.Stops.InCar;
+        _pages.Observe(inCar && state.Stops.OnPitRoad, inCar && state.Stops.Caution, s.Stops.AutoPageOnPit,
+            s.Stops.AutoPageOnCaution);
         var page = PageFor(in state);
         LastRenderedPage = page;
 
@@ -1032,7 +1037,7 @@ public sealed partial class AgentHost : IDisposable
         _saveTimer?.Dispose();
         _hotkeys.Pressed -= OnHotkeyPressed;
         _tray.Command -= OnTrayCommand;
-        StopWheel();
+        if (_wheel is not null) _wheel.Pressed -= OnWheelPressed;
         CancelLearn();
         _monitorProvider.Changed -= OnMonitorsChanged;
         _surface.UserMoved -= OnUserMoved;
@@ -1055,6 +1060,7 @@ public sealed partial class AgentHost : IDisposable
             if (!io.WaitIdle(StopTimeout)) _log.Text(DiagLevel.Error, "app", "I/O queue did not drain in time");
             io.Dispose();
         }
+        StopWheel();
 
         _log.Emit(DiagLevel.Info, AppDiagEvents.Shutdown, SessionTime);
         _log.Text(DiagLevel.Info, "app", "shutdown");

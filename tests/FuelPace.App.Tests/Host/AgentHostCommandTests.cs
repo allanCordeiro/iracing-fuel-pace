@@ -31,14 +31,17 @@ public sealed class AgentHostCommandTests
     ];
 
     /// <summary>The first <paramref name="frames"/> of the synthetic race (laps 1–3: no pit stop, no caution of its own),
-    /// with the car on pit road and a caution out on the given frame ranges [from, to).</summary>
-    static FakeSource Segments(HostRig rig, int frames, (int From, int To)? pit = null, (int From, int To)? caution = null)
+    /// with the car on pit road, a caution out and the driver out of the car (a teammate drives) on the given frame ranges
+    /// [from, to).</summary>
+    static FakeSource Segments(HostRig rig, int frames, (int From, int To)? pit = null, (int From, int To)? caution = null,
+        (int From, int To)? outOfCar = null)
     {
         var list = SyntheticRace.Frames(3, false).Take(frames).ToArray();
         for (int i = 0; i < list.Length; i++)
         {
             if (pit is { } p && i >= p.From && i < p.To) list[i].OnPitRoad = true;
             if (caution is { } c && i >= c.From && i < c.To) list[i].SessionFlags |= 0x4000;
+            if (outOfCar is { } o && i >= o.From && i < o.To) list[i].IsOnTrack = false;
         }
         var ibt = SyntheticIbt.Write(rig.TempFile(".ibt"), SyntheticRace.Yaml, list);
         return new FakeSource(ibt, rig.Clock, gated: true);
@@ -94,6 +97,30 @@ public sealed class AgentHostCommandTests
 
         RunTo(rig, src, 1300, pit: false, caution: false); // out of pit road: page 1
         Assert.Equal(OverlayPage.Stint, rig.Host.LastRenderedPage);
+    }
+
+    [Fact] // DP4 (fix round 1): a teammate's stop is not the driver's: no page 2, no switch, the inactive panel hides
+    public void Out_of_the_car_pit_road_shows_nothing_and_does_not_switch()
+    {
+        using var rig = new HostRig(); // auto-hide on, the default
+        var src = Segments(rig, 1500, pit: (400, 800), outOfCar: (300, 900));
+        rig.Sources.Then(() => src);
+        rig.Start();
+
+        RunTo(rig, src, 200, pit: false, caution: false);
+        Assert.True(rig.Host.LastRendered.Stops.InCar);
+        rig.Hotkeys.Press(AgentHost.HotkeyTogglePage); // page 2 by hand while driving
+        WaitPage(rig, OverlayPage.Race, "page 2 by hand");
+
+        RunTo(rig, src, 700, pit: true, caution: false); // the teammate's car on pit road for 5 s, out of the car for 6.7 s
+        Assert.False(rig.Host.LastRendered.Stops.InCar);
+        Assert.Equal(OverlayPage.Stint, rig.Host.LastRenderedPage); // the inactive page 1, as in v3
+        Assert.False(rig.Surface.Visible);                          // which auto-hide hides
+
+        RunTo(rig, src, 1100, pit: false, caution: false); // back in the car
+        Assert.True(rig.Host.LastRendered.Stops.InCar);
+        Assert.Equal(OverlayPage.Race, rig.Host.LastRenderedPage); // the pit in/out out of the car were not triggers
+        Assert.True(rig.Surface.Visible);
     }
 
     [Theory] // PRD v3.1 V31-8 / CFG-V31-02: caution and green; with both rules off nothing switches by itself
@@ -309,6 +336,23 @@ public sealed class AgentHostCommandTests
         Assert.Equal(2, probe.All<ButtonLearned>().Count);
     }
 
+    [Fact] // fix round 1: a learn whose Settings window went away does not swallow the next bound press
+    public async Task A_learn_request_ends_when_its_client_disconnects()
+    {
+        using var rig = new HostRig(replay: false);
+        rig.WriteSettings(new AppSettings { WheelButtons = AllFour() });
+        rig.Start();
+        var probe = await rig.ConnectAsync();
+        await probe.SendAndSync(new LearnButton(OverlayCommand.StintPlus));
+        Assert.True(rig.Host.LearnPending);
+
+        await probe.DisposeAsync();
+        rig.WaitUntil(() => !rig.Host.LearnPending, "the learn dropped with its client");
+        rig.Wheel.Press(Wheel, 12);
+        rig.Ui.Drain();
+        Assert.Equal((1, false), rig.Host.Pipeline.PendingStintRequests);
+    }
+
     [Fact] // the wheel reader runs with the host; a reader that cannot start leaves the rest working
     public void Wheel_reader_starts_and_stops_with_the_host()
     {
@@ -319,6 +363,15 @@ public sealed class AgentHostCommandTests
             Assert.True(rig.Wheel.HasSubscriber);
             rig.Host.Dispose();
             Assert.Equal(1, rig.Wheel.Stops);
+            Assert.False(rig.Wheel.HasSubscriber);
+        }
+
+        // A Windows session end does not wait for the reader thread (the process exit ends it), but stops listening.
+        using (var rig = new HostRig(replay: false))
+        {
+            rig.Start();
+            rig.Host.EndSession();
+            Assert.Equal(0, rig.Wheel.Stops);
             Assert.False(rig.Wheel.HasSubscriber);
         }
 

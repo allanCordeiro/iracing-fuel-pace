@@ -388,6 +388,7 @@ public sealed class TelemetryPipeline : ILapSink
         stops.Outlook = RaceOutlookCalculator.Compute(in outlookIn);
         stops.OnPitRoad = f.OnPitRoad;
         stops.Caution = input.Caution;
+        stops.InCar = f.IsOnTrack && !f.IsReplayPlaying; // DP4: a teammate's stop is not the driver's (front C)
         s.Stops = stops;
 
         var view = GlanceViewBuilder.Build(in s, in Volatile.Read(ref _glance).Value);
