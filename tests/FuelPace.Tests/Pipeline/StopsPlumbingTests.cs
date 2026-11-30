@@ -46,7 +46,7 @@ public class StopsPlumbingTests
         Assert.Equal((1500, false), p.PendingStintRequests);
     }
 
-    [Fact] // Wave 0: the skeletons publish race mode with nothing planned; the page controller's inputs pass through
+    [Fact] // stops mode off and no session: race mode with nothing planned; the page controller's inputs pass through
     public void The_published_stops_state_is_race_mode_with_nothing_planned()
     {
         var p = NewPipeline();
