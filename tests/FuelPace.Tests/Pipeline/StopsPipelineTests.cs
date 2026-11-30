@@ -188,7 +188,10 @@ public class StopsPipelineTests
         {
             Assert.Equal(SignalState.Inactive, x.S.State);
             Assert.False(x.S.Stops.Outlook.Available); // out of the car: nothing, as today
+            Assert.False(x.S.Stops.InCar);
         });
+        Assert.All(d.Where((f, s) => f.IsOnTrack), x => Assert.True(x.S.Stops.InCar));
+        int returned = d.Pubs.Count;
 
         // … and I take over in the pits at lap 40 with a full tank, leave the pits on lap 41 and cross the line.
         double t1 = away[^1].SessionTime + 1 / Hz;
@@ -200,6 +203,17 @@ public class StopsPipelineTests
                 return f;
             });
         d.Run(back);
+
+        // Back in the car on pit road: page 2 has no Lr from before the swap ("—") until the first run on track (DP4).
+        var inPits = d.Pubs.Skip(returned).TakeWhile(x => x.F.OnPitRoad).ToList();
+        Assert.NotEmpty(inPits);
+        Assert.All(inPits, x =>
+        {
+            Assert.True(x.S.Stops.InCar);
+            Assert.True(x.S.Stops.OnPitRoad);
+            Assert.False(x.S.Stops.Outlook.Available);
+        });
+        Assert.True(d.First((f, s) => f.Lap == 41 && !f.OnPitRoad).S.Stops.Outlook.Available);
 
         var outLap = d.Where((f, s) => f.Lap == 41 && !f.OnPitRoad).ToList();
         Assert.NotEmpty(outLap);
@@ -370,6 +384,50 @@ public class StopsPipelineTests
         manual.Run(Sim().TimeRace(14400).Run(3, endPct: 0.5));
         Assert.Contains(manual.Pubs, x => x.S.Stops.Mode == PlanMode.Stops);
         Assert.True(manual.Pubs[^1].S.Stops.Outlook.Available);
+    }
+
+    [Fact] // Review Focus 2 end to end: a drive-through (pit road, no fuel) leaves X alone
+    public void Pit_stop_without_refuel_keeps_the_box_lap_end_to_end()
+    {
+        var d = new Drive(TimeRaceYaml(14400));
+        d.Run(Sim().TimeRace(14400).PitRoad(15, 0.9, 1).PitRoad(16, 0, 0.15).Run(18, endPct: 0.5));
+        var before = d.Where((f, s) => f.Lap == 15 && f.LapDistPct < 0.85).Last().S.Stops;
+        Assert.Equal(PlanMode.Stops, before.Mode);
+        Assert.Contains(d.Pubs, x => x.F.OnPitRoad);
+        Assert.All(d.Where((f, s) => Pos(f) > 15.5), x =>
+        {
+            Assert.Equal(PlanMode.Stops, x.S.Stops.Mode);
+            Assert.Equal(before.BoxLap, x.S.Stops.BoxLap);
+        });
+    }
+
+    [Fact] // fix round 1 (the user's decision): in the last stint "box em" never exceeds "faltam"
+    public void Last_stint_box_em_never_exceeds_the_laps_to_the_flag()
+    {
+        // ~65 laps; a 70 L stop at the end of lap 30 leaves ~34 laps on a tank that covers ~40: the flag is reachable, so
+        // race mode comes back one lap after the pit exit; on the out-lap the automatic X lies past the flag.
+        var d = new Drive(TimeRaceYaml(1300));
+        d.Run(Sim().TimeRace(1300).PitRoad(30, 0.9, 1).PitRoad(31, 0, 0.15).Refuel(30, 0.95, 70).Run(33, endPct: 0.5));
+
+        var stops = d.Where((f, s) => s.Stops.Mode == PlanMode.Stops && s.State != SignalState.Inactive).ToList();
+        Assert.NotEmpty(stops);
+        Assert.All(stops, x =>
+        {
+            Assert.True(x.S.Stops.BoxLapsRemaining <= x.S.Stops.Outlook.LapsToFlag + 1e-9,
+                $"box em {x.S.Stops.BoxLapsRemaining} > faltam {x.S.Stops.Outlook.LapsToFlag}");
+            Assert.Equal(x.S.Stops.BoxLapsRemaining, x.S.LapsRemaining, 9); // the engine got the capped value
+        });
+        // the cap was really in use: X stayed past the flag
+        var capped = stops.Where(x => x.F.Lap >= 31).ToList();
+        Assert.NotEmpty(capped);
+        Assert.All(capped, x =>
+        {
+            Assert.True(StintPlanner.LapsToBox(x.S.Stops.BoxLap, x.F.Lap, x.F.LapDistPct, double.NaN) > x.S.Stops.Outlook.LapsToFlag);
+            Assert.Equal(x.S.Stops.Outlook.LapsToFlag, x.S.Stops.BoxLapsRemaining, 9);
+            Assert.True(double.IsNaN(x.S.Stops.PlusOneSaveL));
+        });
+        // and race mode came back
+        Assert.Equal(PlanMode.Race, d.Pubs[^1].S.Stops.Mode);
     }
 
     // ---- StintTracker: the previous stint's mean (DP3) and the last four stints (§6.4)

@@ -310,6 +310,9 @@ public sealed class TelemetryPipeline : ILapSink
         if (!f.IsOnTrack || f.IsReplayPlaying)
         {
             _outOfCar = true;
+            // DP4 (fix round 1): page 2 must not show, on the return, an Lr from before a driver swap.
+            _outlookLr = _outlookLim = double.NaN;
+            _outlookEstimate = false;
             return;
         }
         if (_hasLapInCar && f.Lap > _lapInCar) _crossed = true;
@@ -426,6 +429,9 @@ public sealed class TelemetryPipeline : ILapSink
             Enabled = stopsCfg.Auto && cfg.Mode == LapsMode.Auto,
         };
         _runSessionState = f.SessionState;
+        // DP4: on pit road with the driver in the car, page 2 (and the last-stint cap) keep the Lr of the last run
+        // outside INATIVO; it is forgotten when the driver leaves the car (TrackStop).
+        bool driverOnPit = ctx is not null && onPit && f.IsOnTrack && !f.IsReplayPlaying && f.SessionState is 4 or 5;
         var stops = StopsState.None;
         var shownInput = input;
         OverlayState s, flag;
@@ -449,11 +455,12 @@ public sealed class TelemetryPipeline : ILapSink
             // DP2 call 1: to the flag, a fresh hysteresis (the raw state) and the real lap history.
             var fresh = default(SignalHysteresis);
             flag = FuelStrategyEngine.Compute(in input, baseline, cfg, ref fresh, ref _lapsHold);
+            plan.LapsToFlag = !input.Inactive ? flag.LapsRemaining : driverOnPit ? _outlookLr : double.NaN;
             // Call 2 with the X of the last run, on copies: the planner drops X (V31-7) on the run whose shown state
-            // would go NOT FEASIBLE, so stops mode never shows PIT.
-            shownInput.LapsRemainingOverride = _planMode == PlanMode.Stops
-                ? Math.Max(0, StintPlanner.LapsToBox(_planBoxLap, f.Lap, f.LapDistPct, plan.PitEntryPct))
-                : double.NaN;
+            // would go NOT FEASIBLE, so stops mode never shows PIT. Lr_stint is capped at the flag, as the planner does.
+            double probe = Math.Max(0, StintPlanner.LapsToBox(_planBoxLap, f.Lap, f.LapDistPct, plan.PitEntryPct));
+            if (plan.LapsToFlag > 0 && probe > plan.LapsToFlag) probe = plan.LapsToFlag;
+            shownInput.LapsRemainingOverride = _planMode == PlanMode.Stops ? probe : double.NaN;
             var hysteresis = _hysteresis;
             var laps = _lapsHold;
             s = FuelStrategyEngine.Compute(in shownInput, baseline, cfg, ref hysteresis, ref laps);
@@ -468,9 +475,11 @@ public sealed class TelemetryPipeline : ILapSink
                 _hysteresis = hysteresis;
             else
             {
-                // A new plan (mode, X by ±1, the line or V31-7) is a new target, not noise: its state shows at once.
+                // X or the mode moved: call 2 again with the new Lr_stint. A new plan (mode, ±1, auto, the line fixing X,
+                // X gone by, V31-7) is a new target, not noise, so its state shows at once; the provisional out-lap value
+                // keeps the hysteresis (the v2.1 anti-flicker rule).
                 shownInput.LapsRemainingOverride = stops.Mode == PlanMode.Stops ? stops.BoxLapsRemaining : double.NaN;
-                _hysteresis = default;
+                if (_planner.NewPlan) _hysteresis = default;
                 laps = _lapsHold;
                 s = FuelStrategyEngine.Compute(in shownInput, baseline, cfg, ref _hysteresis, ref laps);
             }
@@ -479,8 +488,6 @@ public sealed class TelemetryPipeline : ILapSink
         _planBoxLap = stops.BoxLap;
         if (crossed && !input.Inactive) _refuelled = false; // the planner fixed X at this crossing
 
-        // DP4: on pit road with the driver in the car, page 2 keeps the Lr of the last run outside INATIVO.
-        bool driverOnPit = ctx is not null && onPit && f.IsOnTrack && !f.IsReplayPlaying && f.SessionState is 4 or 5;
         if (!input.Inactive)
         {
             _outlookLr = flag.LapsRemaining;
@@ -502,6 +509,7 @@ public sealed class TelemetryPipeline : ILapSink
         stops.Outlook = RaceOutlookCalculator.Compute(in outlookIn);
         stops.OnPitRoad = f.OnPitRoad;
         stops.Caution = input.Caution;
+        stops.InCar = f.IsOnTrack && !f.IsReplayPlaying;
         stops.Pills |= StintPlanner.OutlookPills(in stops, input.Caution);
         s.Stops = stops;
 
