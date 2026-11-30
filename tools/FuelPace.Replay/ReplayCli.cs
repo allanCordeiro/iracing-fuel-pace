@@ -14,13 +14,14 @@ namespace FuelPace.Replay;
 public static class ReplayCli
 {
     private const string Usage =
-        "usage: FuelPace.Replay <file.ibt> [--speed max|1|10] [--capture] [--profiles <dir>]\n" +
+        "usage: FuelPace.Replay <file.ibt> [--speed max|1|10] [--capture] [--profiles <dir>] [--stops auto|off]\n" +
         "       FuelPace.Replay trim <in.ibt> --from <sessionTime> --to <sessionTime> --out <file.ibt>\n" +
         "       FuelPace.Replay diag <bundle.zip|folder>   triage summary of a diagnostic bundle\n" +
         "       FuelPace.Replay presentmon <csv-with> <csv-without>   PERF-01 verdict from two PresentMon captures\n" +
         "  --profiles <dir>  profile root (JSON files in <dir>/profiles); default: the app's own (%APPDATA%\\FuelPace), read only\n" +
         "  --capture         records the replay into a profile; without --profiles it goes to a new temporary root\n" +
-        "                    (printed), never to the app's real profiles";
+        "                    (printed), never to the app's real profiles\n" +
+        "  --stops auto|off  PRD v3.1 stops mode (CFG-V31-01); default auto, as the app; off prints the v3 output";
 
     /// <summary>Start of the line naming the temporary root used by <c>--capture</c> without <c>--profiles</c>.</summary>
     public const string TempProfilesPrefix = "profiles (temporary): ";
@@ -30,7 +31,7 @@ public static class ReplayCli
         if (args.Length > 0 && args[0] == "trim") return Trim(args[1..], output);
         if (args.Length > 0 && args[0] == "presentmon") return PresentMonSummary.Run(args[1..], output);
         if (args.Length > 0 && args[0] == "diag") return DiagSummary.Run(args[1..], output);
-        if (!TryParse(args, out var path, out var speed, out var capture, out var profilesDir, out var error))
+        if (!TryParse(args, out var path, out var speed, out var capture, out var profilesDir, out var stopsAuto, out var error))
         {
             output.WriteLine(error);
             output.WriteLine(Usage);
@@ -52,7 +53,10 @@ public static class ReplayCli
         var store = new ProfileStore(profilesDir ?? ProfileStore.DefaultRoot);
 
         using var io = new BackgroundWorkQueue("replay io");
-        var pipeline = new TelemetryPipeline(new StrategyConfig(), TimeProvider.System, store, io);
+        // Without --capture the pipeline gets no store: the profiles are only read (by the loop), and the pit values the
+        // replay learns (PRD v3.1 §9) are not written into them.
+        var pipeline = new TelemetryPipeline(new StrategyConfig(), TimeProvider.System, capture ? store : null, capture ? io : null);
+        pipeline.SetStopsConfig(new StopsConfig { Auto = stopsAuto });
         using var source = new IbtTelemetrySource(path, speed);
         var printer = new Printer(pipeline, output);
         pipeline.LapObserver = printer;
@@ -122,12 +126,14 @@ public static class ReplayCli
         return 0;
     }
 
-    private static bool TryParse(string[] args, out string path, out ReplaySpeed speed, out bool capture, out string? profiles, out string error)
+    private static bool TryParse(string[] args, out string path, out ReplaySpeed speed, out bool capture, out string? profiles,
+        out bool stopsAuto, out string error)
     {
         path = "";
         speed = ReplaySpeed.Max;
         capture = false;
         profiles = null;
+        stopsAuto = true;
         error = "";
         for (int i = 0; i < args.Length; i++)
         {
@@ -149,6 +155,15 @@ public static class ReplayCli
                 case "--profiles":
                     if (++i >= args.Length) { error = "--profiles needs a directory"; return false; }
                     profiles = args[i];
+                    break;
+                case "--stops":
+                    if (++i >= args.Length) { error = "--stops needs a value"; return false; }
+                    switch (args[i])
+                    {
+                        case "auto": stopsAuto = true; break;
+                        case "off": stopsAuto = false; break;
+                        default: error = $"invalid --stops value: {args[i]}"; return false;
+                    }
                     break;
                 default:
                     if (args[i].StartsWith("--", StringComparison.Ordinal)) { error = $"unknown option: {args[i]}"; return false; }
@@ -242,6 +257,15 @@ public static class ReplayCli
                 };
                 if (v.ComplementPct != 0) line += " " + new string(buf[..NumberFormat.Percent(v.ComplementPct, buf)]);
                 w.WriteLine($"  {line}");
+            }
+            // PRD v3.1: the planner's box lap and page 2's stops, only in stops mode (so --stops off prints the v3 lines).
+            var st = s.Stops;
+            if (st.Mode == PlanMode.Stops)
+            {
+                var o = st.Outlook;
+                string stops = o.Available && o.Stops >= 0 ? $"{o.Stops} ({o.StopsExact.ToString("F2", Inv)})" : "—";
+                string manual = st.BoxLapManual ? " manual" : "";
+                w.WriteLine($"  PARADAS {stops}  box em {N(OverlayText.Laps, st.BoxLapsRemaining)} v (X {st.BoxLap}{manual})  MÉD plano {PerLap(st.PlanMeanL)}");
             }
         }
 

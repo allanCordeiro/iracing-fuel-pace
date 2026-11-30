@@ -103,6 +103,8 @@ public class ReplayCliTests
     [InlineData("--speed", "7")]
     [InlineData("--bogus")]
     [InlineData("--profiles")]
+    [InlineData("--stops")]
+    [InlineData("--stops", "maybe")]
     public void Invalid_arguments_return_2(params string[] extra)
     {
         var path = Fixtures.TempPath(".ibt");
@@ -112,6 +114,62 @@ public class ReplayCliTests
             Assert.Equal(2, ReplayCli.Run([path, .. extra], new StringWriter()));
         }
         finally { File.Delete(path); }
+    }
+
+    /// <summary>The synthetic one-hour race (180 laps of 2.4 L, an 80 L tank) with its baseline profile under
+    /// <paramref name="profiles"/>: it cannot reach the flag without stopping, so stops mode turns on after a lap.</summary>
+    static string SyntheticWithProfile(string path, string profiles, int laps)
+    {
+        SyntheticRace.WriteIbt(path, laps, withCarIdx: true);
+        new ProfileStore(profiles).Save(SyntheticRace.Profile(SessionInfoParser.Parse(SyntheticRace.Yaml)));
+        return path;
+    }
+
+    [Fact] // PRD v3.1 (integration): --stops off is the v3 output; auto (the app default) prints the planner's line
+    public void Stops_mode_line_only_with_stops_auto()
+    {
+        var path = Fixtures.TempPath(".ibt");
+        var profiles = Fixtures.TempPath(".d");
+        try
+        {
+            SyntheticWithProfile(path, profiles, 4);
+            var off = new StringWriter();
+            Assert.Equal(0, ReplayCli.Run([path, "--profiles", profiles, "--stops", "off"], off));
+            Assert.DoesNotContain("PARADAS", off.ToString());
+            Assert.Contains("[PIT]", off.ToString()); // the v3 answer for a race that needs stops
+
+            var auto = new StringWriter();
+            Assert.Equal(0, ReplayCli.Run([path, "--profiles", profiles], auto));
+            Assert.Contains("  PARADAS ", auto.ToString());
+            Assert.Contains("box em ", auto.ToString());
+        }
+        finally
+        {
+            File.Delete(path);
+            if (Directory.Exists(profiles)) Directory.Delete(profiles, recursive: true);
+        }
+    }
+
+    [Fact] // the usage promises a read-only replay without --capture: the pit values learned on lap 5 are not written
+    public void Replay_without_capture_does_not_write_learned_pit_values()
+    {
+        var path = Fixtures.TempPath(".ibt");
+        var profiles = Fixtures.TempPath(".d");
+        try
+        {
+            SyntheticWithProfile(path, profiles, 7);
+            var file = Assert.Single(Directory.GetFiles(Path.Combine(profiles, "profiles"), "*.json"));
+            string before = File.ReadAllText(file);
+            var sw = new StringWriter();
+            Assert.Equal(0, ReplayCli.Run([path, "--profiles", profiles], sw));
+            Assert.Equal(before, File.ReadAllText(file));
+            Assert.Single(Directory.GetFiles(Path.Combine(profiles, "profiles"), "*.json"));
+        }
+        finally
+        {
+            File.Delete(path);
+            if (Directory.Exists(profiles)) Directory.Delete(profiles, recursive: true);
+        }
     }
 
     [Fact]
