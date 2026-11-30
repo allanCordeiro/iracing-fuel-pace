@@ -416,11 +416,17 @@ public sealed class TelemetryPipeline : ILapSink
 
     /// <summary>PRD v3.1 §9 (front E): the learned pit values go to the profile on the I/O thread, and the saved document
     /// replaces the one in use (as a saved capture does), so the planner sees them without a reload. Rare (once per stop),
-    /// so the closure is fine; a value learned before the session info arrived is dropped.</summary>
+    /// so the closure (in <see cref="EnqueueLearned"/>) is fine; a value learned before the session info arrived is dropped.</summary>
     private void SaveLearned(SessionContext? ctx, double? pitEntryPct, double? pitLossSec)
     {
         if (ctx is null || _store is not { } store || _io is not { } io) return;
-        string key = ctx.ProfileKey;
+        EnqueueLearned(store, io, ctx.ProfileKey, pitEntryPct, pitLossSec);
+    }
+
+    /// <summary>Its own method: a lambda that captures parameters makes the compiler allocate the closure on entry, so
+    /// in <see cref="SaveLearned"/> it would allocate before the null checks, on every learned stop without a store.</summary>
+    private void EnqueueLearned(ProfileStore store, BackgroundWorkQueue io, string key, double? pitEntryPct, double? pitLossSec)
+    {
         if (!io.Enqueue(() =>
             {
                 if (store.UpdateLearned(key, pitEntryPct, pitLossSec) is { } doc) InstallSavedProfile(key, doc);
