@@ -32,6 +32,44 @@ public class PitLearningPipelineTests : IDisposable
         p.OnSessionContext(info, store.Load(info.CarPath, info.TrackName));
         Assert.Null(p.CurrentProfile!.PitEntryPct);
 
+        DriveOneStop(p, mean);
+
+        Assert.True(io.WaitIdle(TimeSpan.FromSeconds(10)));
+        Assert.Equal(0.97, p.CurrentProfile!.PitEntryPct!.Value, 5);
+        Assert.Equal(28, p.CurrentProfile.PitLossSec!.Value, 3);
+        Assert.NotNull(p.CurrentProfile.Baseline); // the baseline survived
+
+        var onDisk = store.Load(info.CarPath, info.TrackName)!;
+        Assert.Equal(0.97, onDisk.PitEntryPct!.Value, 5);
+        Assert.Equal(28, onDisk.PitLossSec!.Value, 3);
+        Assert.Equal(doc.Baseline.ValidLaps, onDisk.Baseline!.ValidLaps);
+        Assert.True(p.TryReuseProfile(info));
+    }
+
+    [Fact]
+    public void A_first_ever_session_creates_the_profile_with_the_learned_entry()
+    {
+        // Integration (v3.1): no profile on disk yet (no capture, no baseline); the pipeline saves through the SessionInfo
+        // overload, which creates the profile, so the first session at a track keeps the pit entry it learned.
+        var store = new ProfileStore(_root);
+        using var io = new BackgroundWorkQueue("test-io");
+        var p = new TelemetryPipeline(new StrategyConfig(), new FixedTimeProvider(T0), store, io);
+        var info = SessionInfoParser.Parse(SyntheticRace.Yaml);
+        Assert.Null(store.Load(info.CarPath, info.TrackName));
+        p.OnSessionContext(info, null);
+
+        DriveOneStop(p, 100);
+
+        Assert.True(io.WaitIdle(TimeSpan.FromSeconds(10)));
+        var onDisk = store.Load(info.CarPath, info.TrackName);
+        Assert.NotNull(onDisk);
+        Assert.Equal(0.97, onDisk!.PitEntryPct!.Value, 5);
+        Assert.Equal(0.97, p.CurrentProfile!.PitEntryPct!.Value, 5);
+    }
+
+    /// <summary>The in-lap ends on pit road 20 s slower than <paramref name="mean"/>; the out-lap is 8 s slower.</summary>
+    static void DriveOneStop(TelemetryPipeline p, double mean)
+    {
         double t = 1000;
         int lap = 8;
         void Tick(float pct, bool pit = false, bool stall = false, bool cross = false)
@@ -60,16 +98,5 @@ public class PitLearningPipelineTests : IDisposable
         t += 1; Tick(0.04f, pit: false);                       // pit exit
         Run(0.04f, 0.99f, mean * 0.9);
         t = lapStart + 2 * mean + 20 + 8; Tick(0.0f, cross: true); // the out-lap (8 s slower)
-
-        Assert.True(io.WaitIdle(TimeSpan.FromSeconds(10)));
-        Assert.Equal(0.97, p.CurrentProfile!.PitEntryPct!.Value, 5);
-        Assert.Equal(28, p.CurrentProfile.PitLossSec!.Value, 3);
-        Assert.NotNull(p.CurrentProfile.Baseline); // the baseline survived
-
-        var onDisk = store.Load(info.CarPath, info.TrackName)!;
-        Assert.Equal(0.97, onDisk.PitEntryPct!.Value, 5);
-        Assert.Equal(28, onDisk.PitLossSec!.Value, 3);
-        Assert.Equal(doc.Baseline.ValidLaps, onDisk.Baseline!.ValidLaps);
-        Assert.True(p.TryReuseProfile(info));
     }
 }
