@@ -398,7 +398,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal((StopsMode.Auto, true, true, 1.0), (s.Stops.Mode, s.Stops.AutoPageOnPit, s.Stops.AutoPageOnCaution, s.Stops.SplashMarginLaps));
         Assert.Equal((TankMode.Auto, 100.0, 3.0, 1.0), (s.Stops.Tank, s.Stops.TankManualL, s.Stops.BoxAmberLaps, s.Stops.BoxRedLaps));
         Assert.Empty(s.WheelButtons);
-        // Ctrl+Shift+Up/Down: the key names front D adds; the normalization keeps the defaults meanwhile
+        // Ctrl+Shift+Up/Down parse since front D
         Assert.Equal(("Ctrl+Shift+P", "Ctrl+Shift+Up", "Ctrl+Shift+Down", "Ctrl+Shift+0"),
             (s.Hotkeys.TogglePage, s.Hotkeys.StintPlus, s.Hotkeys.StintMinus, s.Hotkeys.StintAuto));
         Assert.Equal(new StopsConfig(), s.ToStopsConfig());
@@ -449,7 +449,200 @@ public sealed class SettingsStoreTests : IDisposable
         var s = new SettingsStore(_dir).Load();
         Assert.Equal(new StopsSettings(), s.Stops);
         Assert.Equal(HotkeySettings.DefaultStintPlus, s.Hotkeys.StintPlus);
-        Assert.Single(s.WheelButtons); // front D drops the undefined command
+        Assert.Empty(s.WheelButtons); // the undefined command (and the null item) are dropped
         Assert.False(File.Exists(SettingsPath + ".corrupt"));
+    }
+
+    // ---- Front D: V31-11 (the real v2 file), the ranges, the mapping and the wheel bindings
+
+    [Fact] // V31-11
+    public void V31_11_v2_file_migrates_preserving_everything()
+    {
+        File.Copy(RepoFile("tests", "fixtures", "settings", "v2-real.json"), SettingsPath);
+        var original = File.ReadAllText(SettingsPath);
+        var store = new SettingsStore(_dir);
+        var s = store.Load();
+
+        Assert.Equal(2, store.LastLoadMigratedFrom);
+        Assert.False(store.LastLoadWasCorrupt);
+        Assert.False(store.LastLoadWasFallback);
+        Assert.Equal(3, s.SchemaVersion);
+        // every v2 value is still there
+        Assert.Equal(@"\\.\DISPLAY1", s.Overlay.MonitorDeviceName);
+        Assert.Equal((1603, 1237, 1.66), (s.Overlay.OffsetX, s.Overlay.OffsetY, s.Overlay.Scale));
+        Assert.Equal((0.6, 1.0, false, false), (s.Overlay.BackgroundOpacity, s.Overlay.ContentOpacity, s.Overlay.ShowPaceLine, s.Overlay.AutoHide));
+        Assert.Equal(RenderBackend.Auto, s.Overlay.RenderBackend);
+        Assert.Equal((true, 0.2, RedComplement.Pct, true),
+            (s.Overlay.ShowDeltaBar, s.Overlay.DeltaBarScaleLpl, s.Overlay.RedComplement, s.Overlay.ShowAvgInSupport));
+        Assert.Equal(new StrategyConfig(), s.Strategy);
+        Assert.Equal(("Ctrl+Shift+F", "Ctrl+Shift+H", "Ctrl+Shift+M"), (s.Hotkeys.ToggleEdit, s.Hotkeys.ToggleVisible, s.Hotkeys.DebugMark));
+        Assert.Equal(new DebugSettings(), s.Debug);
+        Assert.False(s.StartWithWindows);
+        // the new sections hold the defaults
+        Assert.Equal(new StopsSettings(), s.Stops);
+        Assert.Empty(s.WheelButtons);
+        Assert.Equal(("Ctrl+Shift+P", "Ctrl+Shift+Up", "Ctrl+Shift+Down", "Ctrl+Shift+0"),
+            (s.Hotkeys.TogglePage, s.Hotkeys.StintPlus, s.Hotkeys.StintMinus, s.Hotkeys.StintAuto));
+
+        // the old file is kept as .bak, byte for byte, and the new one is version 3 and reads back the same
+        Assert.Equal(original, File.ReadAllText(SettingsPath + ".bak"));
+        Assert.Contains("\"schemaVersion\": 3", File.ReadAllText(SettingsPath));
+        Assert.False(File.Exists(SettingsPath + ".corrupt"));
+        var again = new SettingsStore(_dir);
+        Assert.Equal(s, again.Load());
+        Assert.Null(again.LastLoadMigratedFrom);
+    }
+
+    [Fact]
+    public void A_v1_file_also_gets_a_bak_copy_and_a_current_file_gets_none()
+    {
+        File.Copy(RepoFile("tests", "fixtures", "settings", "v1-real.json"), SettingsPath);
+        new SettingsStore(_dir).Load();
+        Assert.True(File.Exists(SettingsPath + ".bak"));
+        File.Delete(SettingsPath + ".bak");
+        new SettingsStore(_dir).Load(); // now version 3: nothing to migrate
+        Assert.False(File.Exists(SettingsPath + ".bak"));
+    }
+
+    [Fact]
+    public void A_newer_schema_file_is_not_migrated_and_gets_no_bak()
+    {
+        File.WriteAllText(SettingsPath, """{"schemaVersion":4,"overlay":{"scale":1.2}}""");
+        var before = File.ReadAllText(SettingsPath);
+        var store = new SettingsStore(_dir);
+        store.Load();
+        Assert.Null(store.LastLoadMigratedFrom);
+        Assert.False(File.Exists(SettingsPath + ".bak"));
+        Assert.Equal(before, File.ReadAllText(SettingsPath));
+    }
+
+    [Fact]
+    public void Stops_settings_are_normalized()
+    {
+        static StopsSettings N(StopsSettings s) => new AppSettings { Stops = s }.Normalize().Stops;
+
+        // margin 0..5
+        Assert.Equal(0, N(new() { SplashMarginLaps = -2 }).SplashMarginLaps);
+        Assert.Equal(5, N(new() { SplashMarginLaps = 9 }).SplashMarginLaps);
+        Assert.Equal(1.5, N(new() { SplashMarginLaps = 1.5 }).SplashMarginLaps);
+        Assert.Equal(1, N(new() { SplashMarginLaps = double.NaN }).SplashMarginLaps);
+        // manual tank 1..500
+        Assert.Equal(1, N(new() { TankManualL = 0 }).TankManualL);
+        Assert.Equal(500, N(new() { TankManualL = 900 }).TankManualL);
+        Assert.Equal(100, N(new() { TankManualL = double.NaN }).TankManualL);
+        // BOX limits 0.5..10, amber above red
+        var lim = N(new() { BoxAmberLaps = 50, BoxRedLaps = 0 });
+        Assert.Equal((10.0, 0.5), (lim.BoxAmberLaps, lim.BoxRedLaps));
+        lim = N(new() { BoxAmberLaps = 2, BoxRedLaps = 4 });
+        Assert.True(lim.BoxAmberLaps > lim.BoxRedLaps);
+        Assert.Equal(4, lim.BoxRedLaps);
+        lim = N(new() { BoxAmberLaps = 2, BoxRedLaps = 2 });
+        Assert.True(lim.BoxAmberLaps > lim.BoxRedLaps);
+        lim = N(new() { BoxAmberLaps = 10, BoxRedLaps = 10 });
+        Assert.Equal((10.0, 9.5), (lim.BoxAmberLaps, lim.BoxRedLaps));
+        lim = N(new() { BoxAmberLaps = double.NaN, BoxRedLaps = double.NaN });
+        Assert.Equal((3.0, 1.0), (lim.BoxAmberLaps, lim.BoxRedLaps));
+        Assert.Equal(lim, N(lim)); // idempotent
+        // an enum that is not a name (a typo in the file) falls back to the default
+        Assert.Equal(StopsMode.Auto, N(new() { Mode = (StopsMode)42 }).Mode);
+        Assert.Equal(TankMode.Auto, N(new() { Tank = (TankMode)(-1) }).Tank);
+        // the booleans and the valid values are kept
+        var kept = N(new() { Mode = StopsMode.Off, Tank = TankMode.Manual, AutoPageOnPit = false, AutoPageOnCaution = false });
+        Assert.Equal((StopsMode.Off, TankMode.Manual, false, false), (kept.Mode, kept.Tank, kept.AutoPageOnPit, kept.AutoPageOnCaution));
+    }
+
+    [Fact]
+    public void Stops_settings_from_a_hand_edited_file_are_normalized_on_load()
+    {
+        File.WriteAllText(SettingsPath, """{"schemaVersion":3,"stops":{"mode":"sideways","tank":"manual","tankManualL":9999,"splashMarginLaps":-1,"boxAmberLaps":0.1,"boxRedLaps":99}}""");
+        var s = new SettingsStore(_dir).Load();
+        Assert.Equal(StopsMode.Auto, s.Stops.Mode);
+        Assert.Equal((TankMode.Manual, 500.0, 0.0), (s.Stops.Tank, s.Stops.TankManualL, s.Stops.SplashMarginLaps));
+        Assert.True(s.Stops.BoxAmberLaps > s.Stops.BoxRedLaps);
+        Assert.InRange(s.Stops.BoxRedLaps, 0.5, 10);
+        Assert.InRange(s.Stops.BoxAmberLaps, 0.5, 10);
+    }
+
+    [Fact]
+    public void Normalize_does_not_alias_the_previous_stops_or_bindings()
+    {
+        var dev = Guid.NewGuid();
+        var a = new AppSettings { WheelButtons = [new WheelBindingSettings { Command = OverlayCommand.TogglePage, Device = dev, Button = 1 }] };
+        var b = a.Normalize();
+        Assert.NotSame(a.Stops, b.Stops);
+        Assert.NotSame(a.WheelButtons[0], b.WheelButtons[0]);
+        b.Stops.SplashMarginLaps = 4;
+        b.WheelButtons[0].Button = 9;
+        Assert.Equal(1, a.Stops.SplashMarginLaps);
+        Assert.Equal(1, a.WheelButtons[0].Button);
+    }
+
+    [Fact]
+    public void ToStopsConfig_maps_every_field()
+    {
+        var s = new AppSettings
+        {
+            Stops = new StopsSettings
+            {
+                Mode = StopsMode.Off, AutoPageOnPit = false, AutoPageOnCaution = false, SplashMarginLaps = 2.5,
+                Tank = TankMode.Manual, TankManualL = 87.5, BoxAmberLaps = 4.5, BoxRedLaps = 2,
+            },
+        };
+        var c = s.ToStopsConfig();
+        Assert.False(c.Auto);
+        Assert.Equal(2.5, c.SplashMarginLaps);
+        Assert.Equal(87.5, c.TankOverrideL);
+        Assert.Equal((4.5, 2.0), (c.BoxAmberLaps, c.BoxRedLaps));
+        var g = s.ToGlanceConfig();
+        Assert.Equal((4.5, 2.0), (g.BoxAmberLaps, g.BoxRedLaps));
+
+        // automatic tank: the manual value is not used; mode on is Auto
+        var auto = (s with { Stops = s.Stops with { Mode = StopsMode.Auto, Tank = TankMode.Auto } }).ToStopsConfig();
+        Assert.True(auto.Auto);
+        Assert.True(double.IsNaN(auto.TankOverrideL));
+    }
+
+    [Fact]
+    public void Wheel_bindings_round_trip()
+    {
+        var store = new SettingsStore(_dir);
+        var d1 = new Guid("6f1d2b61-d5a0-11cf-bfc7-444553540000");
+        var d2 = new Guid("11111111-2222-3333-4444-555555555555");
+        var s = new AppSettings
+        {
+            WheelButtons =
+            [
+                new WheelBindingSettings { Command = OverlayCommand.TogglePage, Device = d1, Button = 3 },
+                new WheelBindingSettings { Command = OverlayCommand.StintAuto, Device = d2, Button = 0 },
+            ],
+        };
+        store.Save(s);
+        var back = store.Load();
+        Assert.Equal(2, back.WheelButtons.Count);
+        Assert.Equal((OverlayCommand.TogglePage, d1, 3), (back.WheelButtons[0].Command, back.WheelButtons[0].Device, back.WheelButtons[0].Button));
+        Assert.Equal((OverlayCommand.StintAuto, d2, 0), (back.WheelButtons[1].Command, back.WheelButtons[1].Device, back.WheelButtons[1].Button));
+        Assert.Equal(s, back);
+        Assert.Contains("\"command\": \"togglePage\"", File.ReadAllText(SettingsPath));
+    }
+
+    [Fact]
+    public void Wheel_bindings_keep_one_per_command_and_drop_the_unusable()
+    {
+        var d = Guid.NewGuid();
+        var s = new AppSettings
+        {
+            WheelButtons =
+            [
+                new WheelBindingSettings { Command = OverlayCommand.StintPlus, Device = d, Button = 1 },
+                new WheelBindingSettings { Command = OverlayCommand.StintPlus, Device = d, Button = 2 }, // the later one wins
+                new WheelBindingSettings { Command = OverlayCommand.None, Device = d, Button = 3 },
+                new WheelBindingSettings { Command = (OverlayCommand)255, Device = d, Button = 3 },
+                new WheelBindingSettings { Command = OverlayCommand.StintMinus, Device = d, Button = -1 },
+                new WheelBindingSettings { Command = OverlayCommand.StintAuto, Device = Guid.Empty, Button = 4 },
+                new WheelBindingSettings { Command = OverlayCommand.TogglePage, Device = d, Button = 5 },
+            ],
+        };
+        var n = s.Normalize().WheelButtons;
+        Assert.Equal([(OverlayCommand.StintPlus, 2), (OverlayCommand.TogglePage, 5)], n.Select(b => (b.Command, b.Button)).ToArray());
     }
 }

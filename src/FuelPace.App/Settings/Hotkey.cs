@@ -13,10 +13,10 @@ public enum HotkeyModifiers
     Win = 8,
 }
 
-/// <summary>A global hotkey: at least one modifier plus a key (A–Z, 0–9, F1–F24) as a Win32 virtual-key code.</summary>
+/// <summary>A global hotkey: at least one modifier plus a key (A–Z, 0–9, F1–F24, the four arrows) as a Win32 virtual-key code.</summary>
 public readonly record struct Hotkey(HotkeyModifiers Modifiers, ushort VirtualKey)
 {
-    const ushort VkF1 = 0x70;
+    const ushort VkF1 = 0x70, VkLeft = 0x25, VkUp = 0x26, VkRight = 0x27, VkDown = 0x28;
 
     /// <summary>Parses text such as <c>Ctrl+Shift+F</c> (case-insensitive, modifiers in any order, spaces around '+' ignored).</summary>
     public static bool TryParse(string? text, out Hotkey key)
@@ -49,6 +49,13 @@ public readonly record struct Hotkey(HotkeyModifiers Modifiers, ushort VirtualKe
     static bool TryParseKey(string k, out ushort vk)
     {
         vk = 0;
+        switch (k.ToLowerInvariant())
+        {
+            case "left": vk = VkLeft; return true;
+            case "up": vk = VkUp; return true;
+            case "right": vk = VkRight; return true;
+            case "down": vk = VkDown; return true;
+        }
         if (k.Length == 1)
         {
             char c = char.ToUpperInvariant(k[0]);
@@ -74,7 +81,10 @@ public readonly record struct Hotkey(HotkeyModifiers Modifiers, ushort VirtualKe
         if ((Modifiers & HotkeyModifiers.Shift) != 0) sb.Append("Shift+");
         if ((Modifiers & HotkeyModifiers.Win) != 0) sb.Append("Win+");
         if (VirtualKey is >= VkF1 and <= 0x87) sb.Append('F').Append((VirtualKey - VkF1 + 1).ToString(CultureInfo.InvariantCulture));
+        else if (VirtualKey is >= VkLeft and <= VkDown) sb.Append(ArrowName(VirtualKey));
         else sb.Append((char)VirtualKey);
         return sb.ToString();
     }
+
+    static string ArrowName(ushort vk) => vk switch { VkLeft => "Left", VkUp => "Up", VkRight => "Right", _ => "Down" };
 }
