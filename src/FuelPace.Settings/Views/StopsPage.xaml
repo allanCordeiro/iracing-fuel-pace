@@ -1,0 +1,91 @@
+<UserControl x:Class="FuelPace.Settings.Views.StopsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:FuelPace.Settings">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <ScrollViewer Margin="32,24,32,24" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel MaxWidth="640" HorizontalAlignment="Left">
+            <TextBlock Style="{StaticResource H1}" Text="{Binding PageTitle}" AutomationProperties.HeadingLevel="Level1" />
+
+            <!-- MODO (CFG-V31-01) -->
+            <local:SpacedText Margin="0,22,0,0" Style="{StaticResource H2}" Text="MODO COM PARADAS" AutomationProperties.HeadingLevel="Level2" />
+            <StackPanel Margin="0,12,0,0" Orientation="Horizontal">
+                <RadioButton Margin="0,0,24,0" GroupName="StopsMode" Content="Automático" IsChecked="{Binding StopsAuto, Mode=TwoWay}" />
+                <RadioButton GroupName="StopsMode" Content="Desligado" IsChecked="{Binding StopsAuto, Mode=TwoWay, Converter={StaticResource Not}}" />
+            </StackPanel>
+            <TextBlock Margin="0,6,0,0" Style="{StaticResource SmallHelp}" Text="{Binding StopsHelp}" TextWrapping="Wrap" />
+
+            <!-- PÁGINA 2 AUTOMÁTICA (CFG-V31-02) -->
+            <Border Margin="0,22,0,0" Style="{StaticResource Section}">
+                <StackPanel>
+                    <local:SpacedText Style="{StaticResource H2}" Text="PÁGINA 2 AUTOMÁTICA" AutomationProperties.HeadingLevel="Level2" />
+                    <CheckBox Margin="0,14,0,0" Content="No pit road" IsChecked="{Binding AutoPageOnPit, Mode=TwoWay}" />
+                    <CheckBox Margin="0,10,0,0" Content="Sob caution" IsChecked="{Binding AutoPageOnCaution, Mode=TwoWay}" />
+                </StackPanel>
+            </Border>
+
+            <!-- SPLASH (CFG-V31-04) -->
+            <Border Margin="0,22,0,0" Style="{StaticResource Section}">
+                <StackPanel>
+                    <local:SpacedText Style="{StaticResource H2}" Text="SPLASH FINAL" AutomationProperties.HeadingLevel="Level2" />
+                    <Label Margin="0,12,0,0" Style="{StaticResource FieldLabel}" Content="Margem (voltas)" Target="{Binding ElementName=SplashBox}" />
+                    <TextBox x:Name="SplashBox" Width="96" HorizontalAlignment="Left" Style="{StaticResource NumberBox}" AutomationProperties.Name="Margem do splash final (voltas)"
+                             Text="{Binding SplashMarginLaps, Mode=TwoWay, Converter={StaticResource Number}}" />
+                    <TextBlock Margin="0,6,0,0" Style="{StaticResource SmallHelp}" Text="{Binding SplashMarginHelp}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- TANQUE (CFG-V31-05) -->
+            <Border Margin="0,22,0,0" Style="{StaticResource Section}">
+                <StackPanel>
+                    <local:SpacedText Style="{StaticResource H2}" Text="CAPACIDADE DO TANQUE" AutomationProperties.HeadingLevel="Level2" />
+                    <RadioButton Margin="0,12,0,0" GroupName="Tank" Content="Automática (da sessão do iRacing)"
+                                 IsChecked="{Binding TankManual, Mode=TwoWay, Converter={StaticResource Not}}" />
+                    <StackPanel Margin="0,10,0,0" Orientation="Horizontal">
+                        <RadioButton GroupName="Tank" Content="Manual" IsChecked="{Binding TankManual, Mode=TwoWay}" VerticalAlignment="Center" />
+                        <TextBox x:Name="Tank" Style="{StaticResource NumberBox}" Width="72" Height="30" Margin="10,0,8,0" Padding="6,0"
+                                 IsEnabled="{Binding TankManualEnabled}" AutomationProperties.Name="Capacidade manual do tanque (L)"
+                                 Text="{Binding TankManualL, Mode=TwoWay, Converter={StaticResource Number}}" />
+                        <TextBlock Text="L" VerticalAlignment="Center" Foreground="{StaticResource TextLabel}" />
+                    </StackPanel>
+                    <TextBlock Margin="0,6,0,0" Style="{StaticResource SmallHelp}" Text="{Binding TankHelp}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- CHIP BOX (CFG-V31-06) -->
+            <Border Margin="0,22,0,0" Style="{StaticResource Section}">
+                <StackPanel>
+                    <local:SpacedText Style="{StaticResource H2}" Text="CHIP BOX" AutomationProperties.HeadingLevel="Level2" />
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <Label Style="{StaticResource FieldLabel}" Content="Âmbar (voltas)" Target="{Binding ElementName=Amber}" />
+                            <TextBox x:Name="Amber" Style="{StaticResource NumberBox}" AutomationProperties.Name="Limite âmbar do chip BOX (voltas)"
+                                     Text="{Binding BoxAmberLaps, Mode=TwoWay, Converter={StaticResource Number}}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <Label Style="{StaticResource FieldLabel}" Content="Vermelho (voltas)" Target="{Binding ElementName=RedLimit}" />
+                            <TextBox x:Name="RedLimit" Style="{StaticResource NumberBox}" AutomationProperties.Name="Limite vermelho do chip BOX (voltas)"
+                                     Text="{Binding BoxRedLaps, Mode=TwoWay, Converter={StaticResource Number}}" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Margin="0,6,0,0" Style="{StaticResource SmallHelp}" Text="{Binding BoxHelp}" TextWrapping="Wrap" />
+                    <TextBlock Margin="0,6,0,0" Style="{StaticResource ErrorText}" Text="{Binding LimitsWarning}" TextWrapping="Wrap"
+                               Visibility="{Binding LimitsWarning, Converter={StaticResource NotEmptyVisible}}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -10,7 +10,7 @@ public class ShellViewModelTests
     {
         var r = new SettingsRig();
         Assert.Equal("FuelPace · Configurações", r.Vm.Title);
-        Assert.Equal(["Captura", "Overlay e cálculo", "Perfis", "Diagnóstico"], r.Vm.Sections);
+        Assert.Equal(["Captura", "Overlay e cálculo", "Provas com paradas", "Botões", "Perfis", "Diagnóstico"], r.Vm.Sections);
         Assert.Equal("Captura", r.Vm.SelectedSection);
     }
 
