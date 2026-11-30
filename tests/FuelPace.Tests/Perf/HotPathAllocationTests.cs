@@ -155,4 +155,76 @@ public class HotPathAllocationTests
         }
         finally { stop.Cancel(); drain.Join(); File.Delete(path); }
     }
+
+    /// <summary>V31-10: the stops planner, the race outlook and the race view allocate nothing over 10,000 calls, with
+    /// commands, mode switches and V31-7 drops on the way.</summary>
+    [Fact]
+    public void Stops_planner_outlook_and_race_view_allocate_zero_bytes()
+    {
+        var planner = new StintPlanner();
+        var outlook = new OutlookInput
+        {
+            ReserveL = 0.5, UsableTankL = 99.5, MeanL = 2.37, FeasibleMinL = 2.23, FuelVsTimeB = -11.4, PitLossS = 62,
+            SplashMarginLaps = 1, FreeTankAtBoxL = 60,
+            Stints = new StintHistory { S0 = 2.41f, S1 = 2.39f, S2 = float.NaN, S3 = float.NaN, Count = 2, LastIsCurrent = true },
+        };
+        int sink = 0;
+        for (int i = 0; i < Warmup; i++)
+            sink += StopsOnce(planner, ref outlook, i);
+
+        var window = AllocationMeasure.Start(nameof(Stops_planner_outlook_and_race_view_allocate_zero_bytes));
+        for (int i = 0; i < Measured; i++)
+            sink += StopsOnce(planner, ref outlook, i);
+        long bytes = window.Bytes;
+        Assert.True(bytes == 0, $"allocated {bytes} bytes");
+        Assert.NotEqual(0, sink);
+    }
+
+    static int StopsOnce(StintPlanner planner, ref OutlookInput outlook, int i)
+    {
+        // 50 strategy runs a lap; the flag out of reach except for one lap in eight (mode switches both ways)
+        int lap = 100 + i / 50;
+        double pct = i % 50 / 50.0;
+        double fuel = 98 - 2.37 * (i % 2000) / 50.0;
+        var p = new PlannerInput
+        {
+            SessionTime = 1000 + i * 0.1, FuelL = fuel, ReserveL = 0.5, LapDistPct = pct, PlanMeanL = 2.37, FeasibleMinL = 2.23,
+            UsableTankL = 99.5, PitEntryPct = 0.97, RefL = 2.38, Lap = lap,
+            FlagRawState = lap % 8 == 0 ? SignalState.Blue : SignalState.NotFeasible,
+            ShownState = i % 97 == 0 ? SignalState.NotFeasible : SignalState.Blue,
+            Enabled = true, CrossedLine = i % 50 == 0, RefuelledThisStop = i % 2000 == 0,
+        };
+        if (i % 37 == 0) planner.Adjust(+1);
+        if (i % 53 == 0) planner.Adjust(-1);
+        if (i % 211 == 0) planner.BackToAuto();
+        var stops = StopsState.None;
+        planner.Update(in p, ref stops);
+
+        outlook.FuelL = fuel;
+        outlook.LapDistPct = pct;
+        outlook.LapsToFlag = 300 - i * 0.02;
+        outlook.IsEstimate = i % 3 == 0;
+        stops.Outlook = RaceOutlookCalculator.Compute(in outlook);
+        stops.Pills |= StintPlanner.OutlookPills(in stops, caution: i % 5 == 0);
+        var s = new OverlayState { State = SignalState.Blue, Stops = stops };
+        var view = RaceViewBuilder.Build(in s);
+        return stops.BoxLap + stops.Outlook.Stops + (view.Equals(default) ? 1 : 0);
+    }
+
+    /// <summary>V31-10 with PERF-03: the synthetic race reaches stops mode (one-hour race, 20 s laps) and the tick still
+    /// allocates nothing, with the planner, the probe call and the outlook in the measured window.</summary>
+    [Fact]
+    public void Pipeline_in_stops_mode_allocates_zero_bytes_per_tick()
+    {
+        var path = Synthetic();
+        try
+        {
+            var r = Run(nameof(Pipeline_in_stops_mode_allocates_zero_bytes_per_tick), path, SyntheticRace.Yaml);
+            Assert.True(r.Bytes == 0, $"allocated {r.Bytes} bytes");
+            Assert.Equal(PlanMode.Stops, r.Final.Stops.Mode);
+            Assert.True(r.Final.Stops.BoxLap > 0);
+            Assert.True(r.Final.Stops.Outlook.Available);
+        }
+        finally { File.Delete(path); }
+    }
 }
