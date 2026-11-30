@@ -477,6 +477,100 @@ public class ProfileStoreTests : IDisposable
         Assert.Empty(doc.Captures); Assert.Null(doc.Baseline);
     }
 
+    // ---- PRD v3.1 §9 / V31-11: learned pit values ----
+
+    const string SampleKey = "ligierjsp320__zolder alt";
+
+    [Fact]
+    public void UpdateLearned_saves_the_values_and_keeps_captures_and_baseline()
+    {
+        var store = new ProfileStore(_root);
+        store.Save(SampleDoc());
+        var saved = store.UpdateLearned(SampleKey, 0.97, 38.5);
+        Assert.NotNull(saved);
+        Assert.Equal(0.97, saved!.PitEntryPct);
+        Assert.Equal(38.5, saved.PitLossSec);
+
+        var back = store.Load("ligierjsp320", "zolder alt")!;
+        Assert.Equal(0.97, back.PitEntryPct);
+        Assert.Equal(38.5, back.PitLossSec);
+        var original = SampleDoc();
+        Assert.Equal(original.Captures.Count, back.Captures.Count);
+        Assert.Equal(original.Captures[0].Laps.Count, back.Captures[0].Laps.Count);
+        Assert.Equal(original.Baseline!.FuelMeanL, back.Baseline!.FuelMeanL);
+        Assert.Equal(original.Baseline.ValidLaps, back.Baseline.ValidLaps);
+    }
+
+    [Fact]
+    public void UpdateLearned_with_a_null_leaves_the_stored_value_as_it_is()
+    {
+        var store = new ProfileStore(_root);
+        store.Save(SampleDoc());
+        store.UpdateLearned(SampleKey, 0.97, null);
+        var second = store.UpdateLearned(SampleKey, null, 41);
+        Assert.Equal(0.97, second!.PitEntryPct);
+        Assert.Equal(41, second.PitLossSec);
+        store.UpdateLearned(SampleKey, null, null);
+        var back = store.Load("ligierjsp320", "zolder alt")!;
+        Assert.Equal(0.97, back.PitEntryPct);
+        Assert.Equal(41, back.PitLossSec);
+    }
+
+    [Fact]
+    public void UpdateLearned_is_atomic_and_leaves_no_temp()
+    {
+        var store = new ProfileStore(_root);
+        store.Save(SampleDoc());
+        store.UpdateLearned(SampleKey, 0.5, 20);
+        Assert.Equal(["ligierjsp320__zolder_alt.json"], Directory.GetFiles(Path.Combine(_root, "profiles")).Select(Path.GetFileName).ToArray());
+    }
+
+    [Fact] // V31-11: a profile written before v3.1 has neither field and loads with null
+    public void An_old_profile_without_the_fields_loads_with_null_and_is_not_rewritten_with_them()
+    {
+        var store = new ProfileStore(_root);
+        store.Save(SampleDoc());
+        var text = File.ReadAllText(store.PathFor("ligierjsp320", "zolder alt"));
+        Assert.DoesNotContain("pitEntryPct", text);
+        Assert.DoesNotContain("pitLossSec", text);
+        var back = store.Load("ligierjsp320", "zolder alt")!;
+        Assert.Null(back.PitEntryPct);
+        Assert.Null(back.PitLossSec);
+        store.UpdateLearned(SampleKey, null, null);
+        Assert.DoesNotContain("pitEntryPct", File.ReadAllText(store.PathFor("ligierjsp320", "zolder alt")));
+    }
+
+    [Fact]
+    public void UpdateLearned_json_names_are_camel_case()
+    {
+        var store = new ProfileStore(_root);
+        store.Save(SampleDoc());
+        store.UpdateLearned(SampleKey, 0.97, 38.5);
+        var json = JsonNode.Parse(File.ReadAllText(store.PathFor("ligierjsp320", "zolder alt")))!.AsObject();
+        Assert.Equal(0.97, (double)json["pitEntryPct"]!);
+        Assert.Equal(38.5, (double)json["pitLossSec"]!);
+    }
+
+    [Fact]
+    public void UpdateLearned_without_a_profile_saves_nothing_and_returns_null()
+    {
+        var store = new ProfileStore(_root);
+        Assert.Null(store.UpdateLearned(SampleKey, 0.97, 38.5));
+        Assert.False(Directory.Exists(Path.Combine(_root, "profiles")) && Directory.GetFiles(Path.Combine(_root, "profiles")).Length > 0);
+    }
+
+    [Fact]
+    public void UpdateLearned_never_overwrites_a_newer_schema_or_throws()
+    {
+        var store = new ProfileStore(_root);
+        var path = store.PathFor("ligierjsp320", "zolder alt");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        const string newer = "{\"schemaVersion\": 99, \"future\": true}";
+        File.WriteAllText(path, newer);
+        Assert.Null(store.UpdateLearned(SampleKey, 0.97, 38.5));
+        Assert.Equal(newer, File.ReadAllText(path));
+    }
+
     static List<DiagRecord> Drain(DiagLog log)
     {
         var buf = new DiagRecord[64];
