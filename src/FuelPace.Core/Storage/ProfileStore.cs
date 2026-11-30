@@ -135,10 +135,21 @@ public sealed class ProfileStore
         // The key joins the raw car path and track name with "__"; car paths never hold it, so the first one splits them.
         int cut = key.IndexOf("__", StringComparison.Ordinal);
         if (cut < 0) return null;
-        var path = PathFor(key[..cut], key[(cut + 2)..]);
+        return UpdateLearnedAt(PathFor(key[..cut], key[(cut + 2)..]), null, pitEntryPct, pitLossSec);
+    }
+
+    /// <summary>Same as the key overload, but a missing profile is created from <paramref name="info"/> (as
+    /// <see cref="AppendCapture"/> does), so a first-ever session keeps what it learned.</summary>
+    public ProfileDocument? UpdateLearned(SessionInfo info, double? pitEntryPct, double? pitLossSec) =>
+        UpdateLearnedAt(PathFor(info.CarPath, info.TrackName), info, pitEntryPct, pitLossSec);
+
+    private ProfileDocument? UpdateLearnedAt(string path, SessionInfo? createFrom, double? pitEntryPct, double? pitLossSec)
+    {
         try
         {
-            if (TryLoad(path, out var doc) != LoadResult.Loaded) return null;
+            var state = TryLoad(path, out var doc);
+            if (state == LoadResult.Missing && createFrom is not null) doc = ProfileDocument.CreateFor(createFrom);
+            else if (state != LoadResult.Loaded) return null;
             if (pitEntryPct is { } e) doc!.PitEntryPct = e;
             if (pitLossSec is { } l) doc!.PitLossSec = l;
             try

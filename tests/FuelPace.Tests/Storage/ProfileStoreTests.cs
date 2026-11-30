@@ -571,6 +571,27 @@ public class ProfileStoreTests : IDisposable
         Assert.Equal(newer, File.ReadAllText(path));
     }
 
+    [Fact]
+    public void Learned_values_create_the_profile_when_missing()
+    {
+        var store = new ProfileStore(_root);
+        var info = new SessionInfo(0, "ligierjsp320", "Ligier JS P320", "Ligier", "zolder alt", "Zolder", "Circuit Zolder", "Alternate", 4.011, 100.5, 0.75, 80, []);
+        var saved = store.UpdateLearned(info, 0.97, 38.5);
+        Assert.NotNull(saved);
+        Assert.Equal(0.97, saved!.PitEntryPct);
+        var back = store.Load("ligierjsp320", "zolder alt")!;
+        Assert.Equal(0.97, back.PitEntryPct);
+        Assert.Equal(38.5, back.PitLossSec);
+        Assert.Equal(new CarInfo("ligierjsp320", "Ligier JS P320", 100.5, 0.75), back.Car);
+        Assert.Empty(back.Captures);
+        // an existing profile is updated, not replaced
+        store.Save(SampleDoc());
+        var upd = store.UpdateLearned(info, null, 40);
+        Assert.Null(upd!.PitEntryPct); // the sample profile has none, and null leaves it as it is
+        Assert.Equal(40, upd.PitLossSec);
+        Assert.Single(store.Load("ligierjsp320", "zolder alt")!.Captures);
+    }
+
     static List<DiagRecord> Drain(DiagLog log)
     {
         var buf = new DiagRecord[64];

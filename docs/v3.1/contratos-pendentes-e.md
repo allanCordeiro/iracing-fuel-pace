@@ -21,3 +21,9 @@ private void EnqueueLearned(ProfileStore store, BackgroundWorkQueue io, string k
         _log.Text(DiagLevel.Error, "storage", "learned pit values not saved: I/O queue disposed");
 }
 ```
+
+## Rodada 1: `ProfileStore.UpdateLearned(SessionInfo info, ...)`
+
+Nova sobrecarga (a de chave continua, contrato da Onda 0): cria o perfil a partir de `info` quando o arquivo não existe,
+senão se comporta como a de chave. A integração troca a chamada em `TelemetryPipeline.EnqueueLearned` para
+`store.UpdateLearned(ctx.Info, pitEntryPct, pitLossSec)` (e `InstallSavedProfile(ctx.ProfileKey, doc)` continua igual).
