@@ -16,20 +16,25 @@ public sealed class PageController
 
     public void Toggle() => Page = Page == OverlayPage.Stint ? OverlayPage.Race : OverlayPage.Stint;
 
-    /// <summary>Called on every render with the latest <c>Stops.OnPitRoad</c> / <c>Stops.Caution</c> and the two CFG-V31-02
-    /// toggles. The edges are tracked with a rule turned off too: turning it on later is not an edge by itself. The pit edge
-    /// is applied before the caution edge, so a caution that starts on the frame the car leaves pit road wins.</summary>
+    /// <summary>
+    /// Called on every render with the latest <c>Stops.OnPitRoad</c> / <c>Stops.Caution</c> (only while the driver is in the
+    /// car) and the two CFG-V31-02 toggles. The edges are tracked with a rule turned off too: turning it on later is not an
+    /// edge by itself. An edge back to page 1 waits for the other trigger: leaving pit road under a caution keeps page 2 until
+    /// the green (Allan's decision), and the green on pit road keeps it until the exit. So the order of two edges on the same
+    /// render does not matter.
+    /// </summary>
     public void Observe(bool onPitRoad, bool caution, bool autoOnPit, bool autoOnCaution)
     {
+        bool holdByPit = onPitRoad && autoOnPit, holdByCaution = caution && autoOnCaution;
         if (onPitRoad != _onPitRoad)
         {
             _onPitRoad = onPitRoad;
-            if (autoOnPit) Page = onPitRoad ? OverlayPage.Race : OverlayPage.Stint;
+            if (autoOnPit) Page = onPitRoad || holdByCaution ? OverlayPage.Race : OverlayPage.Stint;
         }
         if (caution != _caution)
         {
             _caution = caution;
-            if (autoOnCaution) Page = caution ? OverlayPage.Race : OverlayPage.Stint;
+            if (autoOnCaution) Page = caution || holdByPit ? OverlayPage.Race : OverlayPage.Stint;
         }
     }
 }

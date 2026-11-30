@@ -59,6 +59,55 @@ public sealed class PageControllerTests
         Assert.Equal(OverlayPage.Stint, p.Page);
     }
 
+    [Fact] // product decision (Allan, fix round 1): a stop under caution keeps page 2 until the green
+    public void Leaving_pit_road_under_caution_keeps_page_2_until_the_green()
+    {
+        var p = new PageController();
+        p.Observe(false, true, true, true);  // caution → P2
+        p.Observe(true, true, true, true);   // pits under caution
+        p.Observe(false, true, true, true);  // leaves pit road, caution still out: stays
+        Assert.Equal(OverlayPage.Race, p.Page);
+        p.Observe(false, false, true, true); // green → P1
+        Assert.Equal(OverlayPage.Stint, p.Page);
+
+        // With the caution rule off the caution does not hold page 2: pit exit → P1.
+        var q = new PageController();
+        q.Observe(true, true, autoOnPit: true, autoOnCaution: false);
+        Assert.Equal(OverlayPage.Race, q.Page);
+        q.Observe(false, true, true, false);
+        Assert.Equal(OverlayPage.Stint, q.Page);
+
+        // Leaving pit road as the caution starts: page 2.
+        var r = new PageController();
+        r.Observe(true, false, true, true);
+        r.Observe(false, true, true, true);
+        Assert.Equal(OverlayPage.Race, r.Page);
+    }
+
+    [Fact] // fix round 1: pit in and the green on the same render → on pit road wins
+    public void Pit_in_and_green_together_stay_on_page_2()
+    {
+        var p = new PageController();
+        p.Observe(false, true, true, true);  // caution → P2
+        p.Observe(true, false, true, true);  // on pit road as the green comes
+        Assert.Equal(OverlayPage.Race, p.Page);
+        p.Observe(false, false, true, true); // out of pit road → P1
+        Assert.Equal(OverlayPage.Stint, p.Page);
+
+        // Green while already on pit road: stays on page 2 until the exit.
+        var q = new PageController();
+        q.Observe(false, true, true, true);
+        q.Observe(true, true, true, true);
+        q.Observe(true, false, true, true);
+        Assert.Equal(OverlayPage.Race, q.Page);
+
+        // With the pit rule off, the green goes to page 1 even on pit road.
+        var r = new PageController();
+        r.Observe(false, true, autoOnPit: false, autoOnCaution: true);
+        r.Observe(true, false, false, true);
+        Assert.Equal(OverlayPage.Stint, r.Page);
+    }
+
     [Fact] // CFG-V31-02: each rule can be turned off; with both off nothing switches by itself
     public void Toggles_off_never_switch()
     {
