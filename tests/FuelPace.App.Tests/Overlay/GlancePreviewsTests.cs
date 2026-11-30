@@ -32,19 +32,19 @@ public sealed class GlancePreviewsTests
     public void Previews_use_the_V3_3_numbers()
     {
         var red = Texts(Get("vermelho"));
-        foreach (var t in new[] { "ECONOMIZE", "0.08", "−3%", "2.38", "2.39", "2.37", "74.0", " L · dá 31.0 v · faltam 32.0", "ALVO", "2.30" })
+        foreach (var t in new[] { "ECONOMIZE", "0.08", "−3%", "2.38", "2.39", "2.37", "74.0", " L·31.0 v·falta 32.0", "ALVO", "2.30" })
             Assert.Contains(t, red);
         Assert.Equal((sbyte)8, Get("vermelho").View.BarMarkerQ);
         Assert.Equal((sbyte)9, Get("vermelho").View.BarGhostQ);
 
         var blue = Texts(Get("azul"));
-        foreach (var t in new[] { "OK", "FOLGA", "2.7", "L", "2.36", "2.37", " L · dá 31.0 v · faltam 30.0", "ATÉ", "2.45" })
+        foreach (var t in new[] { "OK", "FOLGA", "2.7", "L", "2.36", "2.37", " L·31.0 v·falta 30.0", "ATÉ", "2.45" })
             Assert.Contains(t, blue);
         Assert.Equal((sbyte)-9, Get("azul").View.BarMarkerQ);
         Assert.Equal((sbyte)-8, Get("azul").View.BarGhostQ);
 
         var pit = Texts(Get("pit"));
-        foreach (var t in new[] { "PIT", "FALTAM", "2.3", " L · dá 31.0 v", "faltam 34.0", "alvo 2.16 ·", "MÍN", "2.23" })
+        foreach (var t in new[] { "PIT", "FALTAM", "2.3", " L·31.0 v", "falta 34.0", "alvo 2.16 ·", "MÍN", "2.23" })
             Assert.Contains(t, pit);
         Assert.False(Get("pit").View.ShowBar);
 
@@ -180,7 +180,7 @@ public sealed class GlancePreviewsTests
         Assert.Equal((true, 41.1f, 41.0f, BoxLevel.Neutral), (v.IsStops, v.LapsPossible, v.BoxIn, v.Box));
         Assert.Equal((DecisionKind.Ok, 0.3f, 2.38f, 0.05f), (v.Decision, v.DecisionValue, v.Target, v.PlusOneSave));
         var t = V31Texts(p);
-        foreach (var s in new[] { "OK", "FOLGA", "0.3", "+1 v −0.05", "98.0", " L · dá 41.1 v · ", "BOX", " em 41.0", "ATÉ", "2.38", "JANELA", "REC 4/9" })
+        foreach (var s in new[] { "OK", "FOLGA", "0.3", "+1 v −0.05", "98.0", " L · ", "BOX", " em 41.0", "ATÉ", "2.38", "JANELA", "REC 4/9" })
             Assert.Contains(s, t);
     }
 

@@ -66,14 +66,14 @@ public sealed class StopsGlanceLayoutTests
     {
         var d = Build(StopsBlue());
         Assert.True(Has(d, "98.0"));
-        var rest = Text(d, " L · dá 41.1 v · ");
+        var rest = Text(d, " L · ");
         var chip = Text(d, "BOX");
         var em = Text(d, " em 41.0");
         Assert.True(Has(d, "ATÉ"));
         Assert.True(Has(d, "2.38"));
         Assert.DoesNotContain(Texts(d), t => t.Text.Contains("faltam"));
         // the chip sits right after the left text and the "em" run right after the chip
-        float chipLeft = rest.X + Width(" L · dá 41.1 v · ", rest);
+        float chipLeft = rest.X + Width(" L · ", rest);
         var pad = 4f;
         Assert.Equal(chipLeft + pad, chip.X, 0.01);
         Assert.Equal(chipLeft + Width("BOX", chip) + 2 * pad, em.X, 0.01);
@@ -108,7 +108,7 @@ public sealed class StopsGlanceLayoutTests
         Assert.True(Has(d, "BOX esta volta"));
         Assert.False(Has(d, "BOX"));
         Assert.DoesNotContain(Texts(d), t => t.Text.StartsWith(" em "));
-        Assert.Contains(Texts(d), t => t.Text == " L · dá 41.1 v · ");
+        Assert.Contains(Texts(d), t => t.Text == " L · ");
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class StopsGlanceLayoutTests
     public void Race_mode_row_is_unchanged_but_for_the_decimals()
     {
         var d = Build(GlanceLayoutTests.Red());
-        Assert.True(Has(d, " L · dá 31.0 v · faltam 32.0"));
+        Assert.True(Has(d, " L·31.0 v·falta 32.0"));
         Assert.False(Has(d, "BOX"));
         Assert.DoesNotContain(Texts(d), t => t.Text.StartsWith("+1 v"));
     }
@@ -196,14 +196,14 @@ public sealed class StopsGlanceLayoutTests
     }
 
     [Fact]
-    public void V3_7_widest_values_fit_in_stops_mode()
+    public void V3_7_widest_values_fit_in_stops_mode_chip_rectangle_included()
     {
         var v = StopsBlue();
-        v.Fuel = 100.0f; v.LapsPossible = 99.9f; v.BoxIn = 99.9f; v.LapsRemaining = 99.9f; v.IsEstimate = true;
-        v.DecisionValue = 99.9f; v.PlusOneSave = 0.99f;
+        v.Fuel = 999.9f; v.BoxIn = 99.9f; v.IsEstimate = true; v.DecisionValue = 99.9f; v.PlusOneSave = 0.99f;
         foreach (var level in new[] { BoxLevel.Neutral, BoxLevel.Amber, BoxLevel.Red })
         {
             v.Box = level;
+            if (level == BoxLevel.Red) v.BoxIn = 1.0f;
             var d = Build(v);
             var p = d.Commands[0].Rect;
             float left = p.X + 9, right = p.X + p.W - 9;
@@ -215,6 +215,12 @@ public sealed class StopsGlanceLayoutTests
                 Assert.True(c.X + w <= right + 0.01f, $"{level}: '{t}' ends at {c.X + w}, inner edge {right}");
                 boxes.Add((t, c.X, c.X + w, c.BaselineY));
             }
+            // the chip's own rectangle (fill and padding), not only its text
+            Rgba fill = level switch { BoxLevel.Amber => Rgba.Hex(0xD4901F), BoxLevel.Red => Rgba.Hex(0xC7362F), _ => Rgba.From(255, 255, 255, 0.14) };
+            var chip = Fills(d, fill).Last();
+            Assert.True(chip.Rect.X >= left - 0.01f && chip.Rect.X + chip.Rect.W <= right + 0.01f, $"{level}: chip [{chip.Rect.X}, {chip.Rect.X + chip.Rect.W}] vs [{left}, {right}]");
+            var label = Text(d, "ATÉ");
+            Assert.True(chip.Rect.X + chip.Rect.W <= label.X, $"{level}: chip ends {chip.Rect.X + chip.Rect.W}, ATÉ starts {label.X}");
             foreach (var a in boxes)
                 foreach (var b in boxes)
                 {
@@ -225,19 +231,24 @@ public sealed class StopsGlanceLayoutTests
     }
 
     [Fact]
-    public void Stops_row_size_is_one_of_two()
+    public void Stops_row_has_no_da_and_draws_at_12px_for_the_mock_and_the_widest_values()
     {
         float Size(GlanceView v)
         {
             var d = Build(v);
-            return Texts(d).First(t => t.Cmd.Role == FontRole.Value && t.Cmd.Weight == 600 && t.Cmd.Color == Rgba.Hex(0xF2F4F7) && t.Cmd.BaselineY > 60).Cmd.SizePx;
+            Assert.DoesNotContain(Texts(d), t => t.Text.Contains("dá"));
+            return Text(d, v.Fuel.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)).SizePx;
         }
-        var wide = StopsBlue(); wide.Fuel = 100.0f; wide.LapsPossible = 99.9f; wide.BoxIn = 99.9f; wide.IsEstimate = true;
-        float fallback = Size(wide);
-        Assert.InRange(fallback, 9f, 12f);
-        var wide2 = StopsBlue(); wide2.Fuel = 100.0f; wide2.LapsPossible = 99.9f; wide2.BoxIn = 99.9f;
-        Assert.Equal(fallback, Size(wide2));
-        Assert.InRange(Size(StopsBlue()), fallback, 12f);
+        Assert.Equal(12f, Size(StopsBlue()));
+        Assert.Equal(12f, Size(StopsRed()));
+        var wide = StopsBlue(); wide.Fuel = 999.9f; wide.BoxIn = 99.9f; wide.IsEstimate = true;
+        Assert.Equal(12f, Size(wide));
+        wide.Box = BoxLevel.Red;
+        Assert.Equal(12f, Size(wide));
+        // the em run and the tail are 12 px too
+        Assert.Equal(12f, Text(Build(StopsBlue()), " em 41.0").SizePx);
+        // race mode: the mock and the widest values at 12 px too
+        Assert.Equal(12f, Text(Build(GlanceLayoutTests.Red()), " L·31.0 v·falta 32.0").SizePx);
     }
 
     [Fact]

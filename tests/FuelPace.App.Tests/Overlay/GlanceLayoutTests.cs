@@ -11,8 +11,6 @@ public sealed class GlanceLayoutTests
 {
     static readonly FixedMetricsMeasurer M = new();
     static readonly Rgba PanelBg = new(10, 12, 16, 153); // rgba(10,12,16,0.60)
-    /// <summary>The F4 mid size: the 12 px of the PRD v3 × 0.88, for rows that fit only with the one-decimal laps of v3.1.</summary>
-    const float Mid = 12f * 0.88f;
     static readonly Rgba White = Rgba.Hex(0xF2F4F7), Secondary = Rgba.Hex(0xD5DAE0), Label = Rgba.Hex(0xA9B2BD);
 
     static OverlayViewOptions Opts(double scale = 1, double bg = 0.6, double content = 1, bool pace = false, bool edit = false,
@@ -431,10 +429,10 @@ public sealed class GlanceLayoutTests
     {
         var d = Build(Red());
         var fuel = Text(d, "74.0");
-        Assert.Equal((FontRole.Value, 600, Mid), (fuel.Role, fuel.Weight, fuel.SizePx)); // V3-3 values with one decimal fit at the mid size
+        Assert.Equal((FontRole.Value, 600, 12f), (fuel.Role, fuel.Weight, fuel.SizePx)); // V3-3 values with one decimal fit at the mid size
         Assert.Equal(White, fuel.Color);
         Assert.Equal(11f, fuel.X, 0.01);
-        var rest = Text(d, " L · dá 31.0 v · faltam 32.0");
+        var rest = Text(d, " L·31.0 v·falta 32.0");
         Assert.True(rest.Continuation);
         Assert.Equal((FontRole.Value, 400, fuel.SizePx), (rest.Role, rest.Weight, rest.SizePx));
         Assert.Equal(Secondary, rest.Color);
@@ -450,7 +448,7 @@ public sealed class GlanceLayoutTests
         var b = Build(Blue());
         Assert.True(Has(b, "ATÉ"));
         Assert.True(Has(b, "2.45"));
-        Assert.Equal(Mid, Text(b, " L · dá 31.0 v · faltam 30.0").SizePx);
+        Assert.Equal(12f, Text(b, " L·31.0 v·falta 30.0").SizePx);
         Assert.Equal(15f, Text(b, "2.45").SizePx);
         Assert.False(Has(b, "ALVO"));
     }
@@ -463,13 +461,13 @@ public sealed class GlanceLayoutTests
         Assert.InRange(p.H, 114f, 126f); // screen 11: the second line uses the height the missing bar frees
         Assert.Equal(Panel(Build(Red())).Rect.H - 18 - 6 + 15 + 6, p.H, 0.01);
         var fuel = Text(d, "74.0");
-        var rest = Text(d, " L · dá 31.0 v");
+        var rest = Text(d, " L·31.0 v");
         var alvo = Text(d, "alvo 2.16 ·");
         var min = Text(d, "MÍN");
         var val = Text(d, "2.23");
-        var laps = Text(d, "faltam 34.0");
-        Assert.Equal((Mid, Mid, Mid), (fuel.SizePx, rest.SizePx, laps.SizePx));
-        Assert.Equal((FontRole.Value, Mid, Label), (alvo.Role, alvo.SizePx, alvo.Color)); // PRD v3 §5.4: 12 px, at the mid size
+        var laps = Text(d, "falta 34.0");
+        Assert.Equal((12f, 12f, 12f), (fuel.SizePx, rest.SizePx, laps.SizePx));
+        Assert.Equal((FontRole.Value, 12f, Label), (alvo.Role, alvo.SizePx, alvo.Color)); // PRD v3 §5.4: 12 px, at the mid size
         Assert.Equal((15f, 8f), (val.SizePx, min.SizePx));
         // line 1: fuel and laps possible on the left; alvo · MÍN value on the right
         Assert.True(rest.Continuation);
@@ -478,7 +476,7 @@ public sealed class GlanceLayoutTests
         Assert.Equal(289f, val.X + Width("2.23", val), 0.01);
         Assert.Equal(val.X - 4, min.X + Width("MÍN", min), 0.01);
         Assert.Equal(min.X - 4, alvo.X + Width("alvo 2.16 ·", alvo), 0.01);
-        Assert.True(rest.X + Width(" L · dá 31.0 v", rest) + 8 <= alvo.X);
+        Assert.True(rest.X + Width(" L·31.0 v", rest) + 8 <= alvo.X);
         // line 2: the laps left, under the fuel
         Assert.Equal((11f, Secondary, false), (laps.X, laps.Color, laps.Continuation));
         Assert.Equal(fuel.BaselineY + 15 + 6, laps.BaselineY, 0.01);
@@ -501,42 +499,16 @@ public sealed class GlanceLayoutTests
     }
 
     [Fact]
-    public void Autonomy_has_three_sizes_full_mid_and_one_fallback()
+    public void Autonomy_row_is_12px_for_the_mock_and_for_the_widest_values()
     {
-        // the V3-3 mock values (one decimal since v3.1) draw at the mid size; short ones still get the full 12 px
-        Assert.Equal(Mid, AutonomySize(Red()));
-        Assert.Equal(Mid, AutonomySize(Blue()));
-        Assert.Equal(Mid, AutonomySize(Pit()));
-        var shortRow = Red(); shortRow.Fuel = 8.0f; shortRow.LapsPossible = float.NaN; shortRow.LapsRemaining = float.NaN;
-        Assert.Equal(12f, AutonomySize(shortRow));
-
-        // within one fit class the size does not move: faltam 32 vs 31, the "~" on/off while it still fits (ATÉ is short)
-        var r31 = Red(); r31.LapsRemaining = 31;
-        Assert.Equal(AutonomySize(Red()), AutonomySize(r31));
-        var blueEst = Blue(); blueEst.IsEstimate = true;
-        Assert.True(Has(Build(blueEst), "~2.45"));
-        Assert.InRange(AutonomySize(blueEst), 9f, Mid - 0.01f); // the "~" tips it into the fallback
-
-        // every overflowing row shares the one fallback size of the widest template
-        float fallback = AutonomySize(Widest(Red()));
-        Assert.InRange(fallback, 9f, Mid - 0.01f);
-        var redEst = Red(); redEst.IsEstimate = true;                       // "~2.30" next to faltam 32 overflows
-        Assert.Equal(fallback, AutonomySize(redEst));
-        Assert.Equal(fallback, AutonomySize(blueEst));
-        var big = Red(); big.LapsRemaining = 999;
-        Assert.Equal(fallback, AutonomySize(big));
+        // PRD v3.1: the row keeps 12 px; the texts are shortened until the widest values fit (V3-7), never the font
+        foreach (var v in new[] { Red(), Blue(), Pit(), Widest(Red()), Widest(Blue()), Widest(Pit()) })
+            Assert.Equal(12f, AutonomySize(v));
         var stint = Widest(Red()); stint.IsStint = true;
-        Assert.Equal(fallback, AutonomySize(stint));
-        Assert.Equal(fallback, AutonomySize(Widest(Blue())));
-
-        // PIT: with "alvo ~2.30 ·" at the PRD's 12 px, only the widest template (100.0 L, the "~") overflows its two-line
-        // arrangement; it takes its own fallback, and the grey "alvo" shrinks with the left text
-        var widePit = Widest(Pit());
-        float pitFallback = AutonomySize(widePit);
-        Assert.InRange(pitFallback, 9f, Mid + 0.01f); // the two-line arrangement has room: the mid size at worst
-        Assert.Equal(pitFallback, Text(Build(widePit), "alvo ~2.16 ·").SizePx, 0.01);
-        var pit74 = Pit(); pit74.IsEstimate = true; pit74.LapsRemaining = 999; // 74.0 L: still the full size
-        Assert.Equal(Mid, AutonomySize(pit74));
+        Assert.Equal(12f, AutonomySize(stint));
+        var pit = Widest(Pit());
+        Assert.Equal(12f, Text(Build(pit), "alvo ~2.16 ·").SizePx);
+        Assert.True(Has(Build(Widest(Red())), " L·99.9 v·falta 999.9"));
     }
 
     [Fact]
@@ -566,12 +538,12 @@ public sealed class GlanceLayoutTests
         var v = Red(); v.IsEstimate = true; v.IsStint = true; v.LapsRemaining = 12;
         var d = Build(v);
         Assert.True(Has(d, "~2.30"));
-        Assert.True(Has(d, " L · dá 31.0 v · stint 12.0"));
+        Assert.True(Has(d, " L·31.0 v·stint 12.0"));
         var nan = Red(); nan.IsEstimate = true; nan.Target = float.NaN; nan.LapsPossible = -1;
         var n = Build(nan);
         Assert.True(Has(n, "—"));
         Assert.False(Has(n, "~—"));
-        Assert.True(Has(n, " L · dá — v · faltam 32.0"));
+        Assert.True(Has(n, " L·— v·falta 32.0"));
     }
 
     [Fact]

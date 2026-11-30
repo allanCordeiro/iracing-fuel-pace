@@ -46,7 +46,6 @@ public static class GlanceLayout
     const float AutonomyH = TargetFont;
 
     // PRD v3.1 §5: the BOX chip of the F4 row (stops mode) and the "+1 v −d" complement of the blue block
-    const float MidFactor = 0.88f;
     const float ChipPadH = 4, ChipPadV = 2, ChipRadius = 3, ChipSpacing = 0.04f, PlusOneFont = 13;
 
     // compact
@@ -320,10 +319,9 @@ public static class GlanceLayout
         // ---- F4 ----
 
         /// <summary>
-        /// One line: <c>74.0 L · dá 31.0 v · faltam 32.0 … ALVO 2.30</c>. PIT (screen 11) has no bar, and its row does not fit
-        /// one line at full size, so it takes two: <c>74.0 L · dá 31.0 v … alvo 2.16 · MÍN 2.23</c>, then <c>faltam 34.0</c>.
-        /// In stops mode (PRD v3.1 §5) the chip takes the place of "faltam": <c>98.0 L · dá 41.1 v · [BOX] em 41.0 … ATÉ 2.38</c>,
-        /// and <c>[BOX esta volta]</c> in red.
+        /// One line at 12 px: <c>74.0 L·31.0 v·falta 32.0 … ALVO 2.30</c>. PIT (screen 11) has no bar and takes two lines:
+        /// <c>74.0 L·31.0 v … alvo 2.16 · MÍN 2.23</c>, then <c>falta 34.0</c>. In stops mode (PRD v3.1 §5) there is no "dá" and
+        /// the chip takes the place of "falta": <c>98.0 L · [BOX] em 41.0 … ATÉ 2.38</c>, and <c>[BOX esta volta]</c> in red.
         /// </summary>
         readonly void Autonomy(in GlanceView v, float top)
         {
@@ -335,15 +333,12 @@ public static class GlanceLayout
             // left: COMB, then " L · dá N.N v · faltam N.N" (or "stint N.N", or the BOX chip); in PIT the laps left go to the second line
             Span<char> fuel = stackalloc char[16], rest = stackalloc char[40], value = stackalloc char[16], grey = stackalloc char[24], tail = stackalloc char[16];
             int nf = NumberFormat.Fixed(v.Fuel, 1, fuel);
-            int nr = Cat(rest, 0, " L · dá ");
-            nr += Laps1(v.LapsPossible, rest[nr..]);
-            nr = Cat(rest, nr, " v");
-            int line2 = nr;
-            int nt = 0;
+            int nr = Cat(rest, 0, stops ? " L · " : " L·");
+            int line2 = nr, nt = 0;
             string chip = "";
             if (stops)
             {
-                nr = Cat(rest, nr, " · ");
+                // PRD v3.1 (user decision): no "dá" in stops mode, "L · [BOX] em N.N" at the full size
                 chip = v.Box == BoxLevel.Red ? "BOX esta volta" : "BOX";
                 if (v.Box != BoxLevel.Red)
                 {
@@ -353,8 +348,12 @@ public static class GlanceLayout
             }
             else
             {
-                nr = Cat(rest, nr, pit ? "" : " · ");
-                nr = Cat(rest, nr, v.IsStint ? "stint " : "faltam ");
+                // "dá" and the spaces around the dots are gone so the widest values fit at 12 px (V3-7)
+                nr += Laps1(v.LapsPossible, rest[nr..]);
+                nr = Cat(rest, nr, " v");
+                line2 = nr;
+                nr = Cat(rest, nr, pit ? "" : "·");
+                nr = Cat(rest, nr, v.IsStint ? "stint " : "falta ");
                 nr += Laps1(v.LapsRemaining, rest[nr..]);
             }
             int nl = pit ? line2 : nr;
@@ -373,17 +372,7 @@ public static class GlanceLayout
             float wv = target ? W(value[..nv], FontRole.ValueBold, 700, TargetFont, 0) : 0;
             float ww = target ? TargetGap * k + W(word, FontRole.Label, 600, SupportLabelFont, SupportLabelSpacing) : 0;
 
-            // Two sizes only: the full size whenever the current line 1 fits, else the one fallback size of the widest
-            // template. The size changes only when the content crosses the fit threshold (faltam 999.9 → 99.9), never from
-            // per-frame noise in the values.
-            float need = W(fuel[..nf], FontRole.Value, 600, AutonomyFont, 0) + W(rest[..nl], FontRole.Value, 400, AutonomyFont, 0)
-                + (target ? AutonomyMinGap * k + wv + ww : 0) + (pit ? TargetGap * k + W(grey[..ng], FontRole.Value, 400, PitTargetFont, 0) : 0);
-            if (stops) need += ChipW(chip, AutonomyFont) + W(tail[..nt], FontRole.Value, 400, AutonomyFont, 0);
-            // Sizes: 1 when it fits; else MidFactor when it fits at that (the mock values, now that "dá" and "faltam" carry a
-            // decimal); else the widest template's factor. The chip's padding does not scale.
-            float avail = xr - xl + 0.001f * k;
-            float fixedW = (target ? AutonomyMinGap * k + wv + ww : 0) + (stops ? 2 * ChipPadH * k : 0);
-            float f = need <= avail ? 1 : fixedW + (need - fixedW) * MidFactor <= avail ? MidFactor : AutonomyFactor(pit, stops);
+            const float f = 1; // one size: the texts are what is shortened, never the font
 
             float rx = xr;
             if (target)
@@ -427,26 +416,6 @@ public static class GlanceLayout
             _d.FillRoundedRect(new RectF(x, bl - asc - ChipPadV * k, w, (size + 2 * ChipPadV) * k), ChipRadius * k, bg.WithOpacity(_op));
             T(text, FontRole.Badge, 800, size, ChipSpacing, false, fg, x + ChipPadH * k, bl);
             return w;
-        }
-
-        /// <summary>
-        /// The fallback factor for the F4 secondary runs (left text, grey "alvo") when the current content does not fit:
-        /// computed against the widest template of the arrangement (V3-7: 100.0 L · dá 99.9 v · faltam 999.9 next to ~2.30),
-        /// not against the values shown, so every overflowing row of a scale shares one size. The target label and value
-        /// keep their size.
-        /// </summary>
-        readonly float AutonomyFactor(bool pit, bool stops)
-        {
-            float k = _k;
-            float fixedW = W(pit ? "2.30" : "~2.30", FontRole.ValueBold, 700, TargetFont, 0)
-                + TargetGap * k + W(pit ? "MÍN" : "ALVO", FontRole.Label, 600, SupportLabelFont, SupportLabelSpacing)
-                + AutonomyMinGap * k + (pit ? TargetGap * k : 0);
-            float flexW = W("100.0", FontRole.Value, 600, AutonomyFont, 0)
-                + W(pit ? " L · dá 99.9 v" : stops ? " L · dá 99.9 v · " : " L · dá 99.9 v · faltam 999.9", FontRole.Value, 400, AutonomyFont, 0)
-                + (pit ? W("alvo ~2.30 ·", FontRole.Value, 400, PitTargetFont, 0) : 0)
-                + (stops ? ChipW("BOX", AutonomyFont) + W(" em 99.9", FontRole.Value, 400, AutonomyFont, 0) : 0);
-            float avail = (InnerW - 2 * RowInset) * k - fixedW;
-            return flexW > avail && flexW > 0 ? avail / flexW : 1;
         }
 
         /// <summary>A v3.1 lap count with one decimal ("—" for NaN or negative).</summary>

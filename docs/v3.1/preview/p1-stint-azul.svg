@@ -27,10 +27,10 @@
 <rect x="9" y="91" width="282" height="1" rx="0" fill="#A9B2BD" fill-opacity="0.22"/>
 <text x="253" y="108" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="15" font-weight="700" fill="#F2F4F7">2.38</text>
 <text x="230.28" y="108" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="8" font-weight="600" letter-spacing="0.8" fill="#A9B2BD">ATÉ</text>
-<text x="11" y="108" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="9.41" font-weight="600" fill="#F2F4F7">98.0<tspan font-family="'JetBrains Mono', monospace" font-size="9.41" font-weight="400" fill="#D5DAE0"> L · dá 41.1 v · </tspan></text>
-<rect x="129.6" y="98.47" width="28.33" height="13.41" rx="3" fill="#FFFFFF" fill-opacity="0.141"/>
-<text x="133.6" y="108" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="9.41" font-weight="800" letter-spacing="0.38" fill="#D5DAE0">BOX</text>
-<text x="157.93" y="108" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="9.41" font-weight="400" fill="#D5DAE0"> em 41.0</text>
+<text x="11" y="108" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="600" fill="#F2F4F7">98.0<tspan font-family="'JetBrains Mono', monospace" font-size="12" font-weight="400" fill="#D5DAE0"> L · </tspan></text>
+<rect x="75.8" y="96.4" width="33.92" height="16" rx="3" fill="#FFFFFF" fill-opacity="0.141"/>
+<text x="79.8" y="108" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="800" letter-spacing="0.48" fill="#D5DAE0">BOX</text>
+<text x="109.72" y="108" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="400" fill="#D5DAE0"> em 41.0</text>
 <rect x="250" y="122" width="50" height="18" rx="5" fill="#0A0C10" fill-opacity="0.6"/>
 <text x="257" y="134" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="600" fill="#F2F4F7">JANELA</text>
 <rect x="179" y="122" width="67" height="18" rx="5" fill="#0A0C10" fill-opacity="0.6"/>
