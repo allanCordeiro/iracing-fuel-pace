@@ -18,3 +18,9 @@ O que a Onda 0 entregou além do texto do brief. Nenhum nome ou tipo do brief mu
 - `HotkeySettings.DefaultTogglePage/DefaultStintPlus/DefaultStintMinus/DefaultStintAuto`.
 - `FuelPace.Core.csproj`: `InternalsVisibleTo FuelPace.App.Tests`.
 - `RaceView.MinusOnePct` não tem valor "sem dados" no brief: o esqueleto escreve 0 (`ShowMinusOne = false`); a frente B decide.
+
+## Rodada de correção 1 (decisão do controlador)
+
+- `ProfileStore.UpdateLearned(string key, double? pitEntryPct, double? pitLossSec)` passa a devolver `ProfileDocument?` (o documento salvo; null quando nada foi salvo). O esqueleto devolve null; a frente E implementa.
+- `TelemetryPipeline.SaveLearned` instala o documento devolvido no contexto da sessão pelo mesmo laço `CompareExchange` do `SaveCapture`, agora extraído para `internal TelemetryPipeline.InstallSavedProfile(string profileKey, ProfileDocument doc)` (só quando a chave do perfil ainda é a mesma). Leitura para testes: `internal TelemetryPipeline.CurrentProfile`.
+

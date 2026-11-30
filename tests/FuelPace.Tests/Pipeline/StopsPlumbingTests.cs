@@ -1,5 +1,6 @@
 using FuelPace.Core.Display;
 using FuelPace.Core.Pipeline;
+using FuelPace.Core.Storage;
 using FuelPace.Core.Strategy;
 using FuelPace.Core.Telemetry;
 using FuelPace.Tests.Support;
@@ -64,5 +65,43 @@ public class StopsPlumbingTests
         Assert.True(s.OnPitRoad);
         Assert.True(s.Caution);
         Assert.Equal(RaceViewBuilder.Build(p.Overlay.Read()), p.Overlay.ReadRaceView());
+    }
+
+    // ---- PRD v3.1 §9: a profile saved with learned pit values replaces the one in use (as a saved capture does)
+
+    static ProfileDocument Doc(SessionInfo info, double? pitEntryPct)
+    {
+        var d = ProfileDocument.CreateFor(info);
+        d.PitEntryPct = pitEntryPct;
+        return d;
+    }
+
+    [Fact]
+    public void A_profile_saved_with_learned_values_is_installed_while_the_key_matches()
+    {
+        var p = NewPipeline();
+        var info = SessionInfoParser.Parse(SyntheticRace.Yaml);
+        var before = Doc(info, null);
+        p.OnSessionContext(info, before);
+
+        var learned = Doc(info, 0.97);
+        p.InstallSavedProfile(info.ProfileKey, learned);
+        Assert.Same(learned, p.CurrentProfile);
+        Assert.Equal(0.97, p.CurrentProfile!.PitEntryPct);
+        Assert.True(p.TryReuseProfile(info)); // still the same session, loaded
+    }
+
+    [Fact]
+    public void A_profile_saved_for_another_key_or_without_a_session_is_not_installed()
+    {
+        var p = NewPipeline();
+        var info = SessionInfoParser.Parse(SyntheticRace.Yaml);
+        p.InstallSavedProfile(info.ProfileKey, Doc(info, 0.97)); // no session yet
+        Assert.Null(p.CurrentProfile);
+
+        var mine = Doc(info, null);
+        p.OnSessionContext(info, mine);
+        p.InstallSavedProfile("othercar__othertrack", Doc(info, 0.5)); // the session moved on meanwhile
+        Assert.Same(mine, p.CurrentProfile);
     }
 }

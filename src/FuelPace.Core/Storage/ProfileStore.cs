@@ -124,10 +124,11 @@ public sealed class ProfileStore
 
     /// <summary>
     /// PRD v3.1 §9, I/O thread: stores the learned <c>pitEntryPct</c> / <c>pitLossSec</c> in the profile of
-    /// <paramref name="key"/> (<see cref="SessionInfo.ProfileKey"/>); a null value leaves the stored one as it is. Wave 0
-    /// skeleton: does nothing (front E).
+    /// <paramref name="key"/> (<see cref="SessionInfo.ProfileKey"/>); a null value leaves the stored one as it is. Returns
+    /// the saved document (the pipeline installs it in the session context), or null when nothing was saved. Front E
+    /// implements it; the Wave 0 skeleton saves nothing and returns null.
     /// </summary>
-    public void UpdateLearned(string key, double? pitEntryPct, double? pitLossSec) { }
+    public ProfileDocument? UpdateLearned(string key, double? pitEntryPct, double? pitLossSec) => null;
 
     private string ReadText(string path) => AtomicFile.Retry(() => _readOnce(path));
 

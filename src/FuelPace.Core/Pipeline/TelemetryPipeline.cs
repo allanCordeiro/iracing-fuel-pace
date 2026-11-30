@@ -192,6 +192,9 @@ public sealed class TelemetryPipeline : ILapSink
         Volatile.Write(ref _stintAuto, 1);
     }
 
+    /// <summary>The profile document of the session context in use (tests).</summary>
+    internal ProfileDocument? CurrentProfile => Volatile.Read(ref _ctx)?.Profile;
+
     /// <summary>The stint commands not yet taken by a strategy run (tests).</summary>
     internal (int Delta, bool Auto) PendingStintRequests => (Volatile.Read(ref _stintDelta), Volatile.Read(ref _stintAuto) != 0);
 
@@ -411,13 +414,17 @@ public sealed class TelemetryPipeline : ILapSink
         return cap > 0 && cap - reserveL > 0 ? cap - reserveL : double.NaN;
     }
 
-    /// <summary>PRD v3.1 §9 (front E): the learned pit values go to the profile on the I/O thread. Rare (once per stop),
+    /// <summary>PRD v3.1 §9 (front E): the learned pit values go to the profile on the I/O thread, and the saved document
+    /// replaces the one in use (as a saved capture does), so the planner sees them without a reload. Rare (once per stop),
     /// so the closure is fine; a value learned before the session info arrived is dropped.</summary>
     private void SaveLearned(SessionContext? ctx, double? pitEntryPct, double? pitLossSec)
     {
         if (ctx is null || _store is not { } store || _io is not { } io) return;
         string key = ctx.ProfileKey;
-        if (!io.Enqueue(() => store.UpdateLearned(key, pitEntryPct, pitLossSec)))
+        if (!io.Enqueue(() =>
+            {
+                if (store.UpdateLearned(key, pitEntryPct, pitLossSec) is { } doc) InstallSavedProfile(key, doc);
+            }))
             _log.Text(DiagLevel.Error, "storage", "learned pit values not saved: I/O queue disposed");
     }
 
@@ -572,13 +579,17 @@ public sealed class TelemetryPipeline : ILapSink
     private void SaveCapture(ProfileStore store, SessionContext ctx, CaptureRecord rec)
     {
         var doc = store.AppendCapture(ctx.Info, rec, _clock.GetUtcNow());
-        if (doc is null) return;
+        if (doc is not null) InstallSavedProfile(ctx.ProfileKey, doc);
+    }
 
-        // OnSessionContext with the new document, unless the session moved to another profile meanwhile.
+    /// <summary>I/O thread: OnSessionContext with a document just saved for <paramref name="profileKey"/> (a capture, or the
+    /// learned pit values of PRD v3.1 §9), unless the session moved to another profile meanwhile.</summary>
+    internal void InstallSavedProfile(string profileKey, ProfileDocument doc)
+    {
         while (true)
         {
             var cur = Volatile.Read(ref _ctx);
-            if (cur is null || cur.ProfileKey != ctx.ProfileKey) return;
+            if (cur is null || cur.ProfileKey != profileKey) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref _ctx, new SessionContext(cur.Info, doc, profileLoaded: true), cur), cur)) return;
         }
     }
