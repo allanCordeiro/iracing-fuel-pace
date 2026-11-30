@@ -140,9 +140,12 @@ public sealed record DebugSettings
     public double MaxRecordingsGB { get; set; } = 2;
 }
 
-/// <summary>PRD v3.1 §8: the stops-mode settings (CFG-V31-01, 02, 04, 05, 06). Front D adds the ranges and the UI.</summary>
+/// <summary>PRD v3.1 §8: the stops-mode settings (CFG-V31-01, 02, 04, 05, 06).</summary>
 public sealed record StopsSettings
 {
+    public const double MinSplashMargin = 0, MaxSplashMargin = 5, MinTankL = 1, MaxTankL = 500, MinBoxLaps = 0.5, MaxBoxLaps = 10,
+        DefaultTankManualL = 100, DefaultBoxAmberLaps = 3, DefaultBoxRedLaps = 1;
+
     /// <summary>CFG-V31-01.</summary>
     public StopsMode Mode { get; set; } = StopsMode.Auto;
 
@@ -160,6 +163,29 @@ public sealed record StopsSettings
     /// <summary>CFG-V31-06: the BOX chip's amber and red limits, in laps.</summary>
     public double BoxAmberLaps { get; set; } = 3;
     public double BoxRedLaps { get; set; } = 1;
+
+    /// <summary>Margin 0–5 laps, manual tank 1–500 L, BOX limits 0.5–10 laps with amber above red (the red limit stays and the
+    /// amber moves up by half a lap; at the top of the range the red moves down instead). A value that is not a number or an
+    /// enum that is not a name falls back to the default.</summary>
+    internal StopsSettings Normalize()
+    {
+        double amber = OverlaySettings.Clamp(BoxAmberLaps, MinBoxLaps, MaxBoxLaps, DefaultBoxAmberLaps);
+        double red = OverlaySettings.Clamp(BoxRedLaps, MinBoxLaps, MaxBoxLaps, DefaultBoxRedLaps);
+        if (amber <= red)
+        {
+            amber = Math.Min(MaxBoxLaps, red + 0.5);
+            red = Math.Min(red, amber - 0.5);
+        }
+        return this with
+        {
+            Mode = Enum.IsDefined(Mode) ? Mode : StopsMode.Auto,
+            Tank = Enum.IsDefined(Tank) ? Tank : TankMode.Auto,
+            SplashMarginLaps = OverlaySettings.Clamp(SplashMarginLaps, MinSplashMargin, MaxSplashMargin, 1),
+            TankManualL = OverlaySettings.Clamp(TankManualL, MinTankL, MaxTankL, DefaultTankManualL),
+            BoxAmberLaps = amber,
+            BoxRedLaps = red,
+        };
+    }
 }
 
 /// <summary>PRD v3.1 CFG-V31-03: a wheel button learned for a command (DirectInput device instance GUID, button index).</summary>
@@ -228,10 +254,24 @@ public sealed record AppSettings
         Strategy = StrategyDto.From(Strategy ?? new()).ToConfig(),
         Hotkeys = (Hotkeys ?? new()).Normalize(),
         Debug = NormalizeDebug(Debug ?? new()),
-        // Front D: the ranges and the enum fallbacks of the stops settings, one binding per command.
-        Stops = Stops ?? new(),
-        WheelButtons = WheelButtons is null ? [] : [.. WheelButtons.Where(b => b is not null)],
+        Stops = (Stops ?? new()).Normalize(),
+        WheelButtons = NormalizeBindings(WheelButtons),
     };
+
+    /// <summary>Copies the items (no aliasing with the previous settings), drops a binding that cannot work (no command, a
+    /// command that is not one, no device, a negative button) and keeps one per command: the later one, the one learned last.</summary>
+    static List<WheelBindingSettings> NormalizeBindings(List<WheelBindingSettings>? list)
+    {
+        var result = new List<WheelBindingSettings>();
+        if (list is null) return result;
+        foreach (var b in list)
+        {
+            if (b is null || b.Command == OverlayCommand.None || !Enum.IsDefined(b.Command) || b.Device == Guid.Empty || b.Button < 0) continue;
+            result.RemoveAll(x => x.Command == b.Command);
+            result.Add(b with { });
+        }
+        return result;
+    }
 
     static DebugSettings NormalizeDebug(DebugSettings d) => d with { MaxRecordingsGB = OverlaySettings.Clamp(d.MaxRecordingsGB, 0.1, 100, 2) };
 }
