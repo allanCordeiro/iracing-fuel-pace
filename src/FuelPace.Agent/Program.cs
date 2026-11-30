@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime;
+using FuelPace.Agent.Input;
 using FuelPace.Agent.Live;
 using FuelPace.Agent.Overlay;
 using FuelPace.Agent.Tray;
@@ -87,8 +88,11 @@ internal static class Program
         overlay.DpiChanged += monitors.Recheck; // the overlay's own monitor (the message window hears only the primary)
         var hotkeys = new Hotkeys(window, HostLog);
         using var tray = new TrayIcon(window, HostLog);
+        // PRD v3.1 §7.2 / DP6: read-only, non-exclusive, on its own thread; the host starts and stops it. DirectInput's
+        // cooperative level needs a top-level window of this process: the hidden message window is one.
+        using var wheel = new WheelButtonReader(window.Handle, HostLog);
         var host = hostRef = new AgentHost(options, sources, overlay, window, hotkeys, tray, monitors,
-            new SystemServices(), new DWriteTextMeasurer(fonts), TimeProvider.System);
+            new SystemServices(), new DWriteTextMeasurer(fonts), TimeProvider.System, wheel);
         window.SessionEnding += () =>
         {
             // Off the UI thread so the wait is bounded; EndSession waits for nothing the UI thread would have to run (it
