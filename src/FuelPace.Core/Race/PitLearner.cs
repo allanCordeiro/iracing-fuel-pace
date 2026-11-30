@@ -43,11 +43,11 @@ public sealed class PitLearner
         bool crossed = _hasPrev && f.LapCompleted > _prevLapCompleted;
         bool jumped = _hasPrev && WrapDelta(f.LapDistPct, _prevPct) > JumpPct;
         bool moved = f.PlayerCarTowTime > 0 || jumped || !f.IsOnTrack;
-        if (moved) _phase = Phase.Idle;
+        if (moved) { _phase = Phase.Idle; _lapStartTime = double.NaN; } // the lap in progress is not a clean in-lap
 
         if (_phase != Phase.Idle)
         {
-            if (f.OnPitRoad && _phase == Phase.InPitLane && f.PlayerCarInPitStall) _reachedStall = true;
+            if (f.OnPitRoad && f.PlayerCarInPitStall) _reachedStall = true;
             if (crossed) OnLineCrossing(in f);
             // pit road turned on again before the out-lap ended: not a clean stop
             else if (_phase == Phase.WaitOutLap && f.OnPitRoad && !_prevOnPitRoad) _phase = Phase.Idle;

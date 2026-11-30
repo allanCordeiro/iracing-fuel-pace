@@ -217,4 +217,32 @@ public class PitLearnerTests
         Assert.Equal(0.95, d.Entry!.Value, 5);
         Assert.Equal(20, d.Loss!.Value, 6); // not averaged with the old stop
     }
+
+    [Fact]
+    public void Stall_after_the_line_still_learns_the_loss()
+    {
+        var d = new Drive();
+        d.Step();
+        d.Cross(0f); double lapStart = d.T;
+        d.Pct = 0.5f; d.Step(0); d.Pct = 0.97f; d.Pit = true; d.Step(); // pit road on
+        d.T = lapStart + 129; d.Cross(0.01f);                           // the line, on pit road, before the stall
+        d.Stall = true; d.Pct = 0.03f; d.Step(); d.Stall = false;
+        d.Pct = 0.05f; d.Pit = false; d.Step();
+        d.T = lapStart + 130 + 108 - 1; d.Cross(0f);
+        Assert.Equal(130 + 108 - 2 * Mean, d.Loss!.Value, 6);
+    }
+
+    [Fact]
+    public void Tow_then_pit_before_the_line_learns_no_loss()
+    {
+        var d = new Drive();
+        d.Step();
+        d.Cross(0f);
+        d.Pct = 0.3f; d.Step(0);
+        d.Tow = 20; d.Step(); d.Tow = 0; d.Step();   // towed mid-lap: that lap is not a clean in-lap
+        d.Pct = 0.5f; d.Step(0); d.Pct = 0.97f; d.Pit = true; d.Stall = true; d.Step();
+        Assert.NotNull(d.Entry);                      // the entry itself is real
+        d.Stall = false; d.T += 100; d.Cross(0.01f); d.Pit = false; d.Step(); d.T += 100; d.Cross(0f);
+        Assert.Null(d.Loss);
+    }
 }
