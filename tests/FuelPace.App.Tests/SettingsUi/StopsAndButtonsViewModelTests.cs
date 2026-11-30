@@ -335,12 +335,27 @@ public class StopsAndButtonsViewModelTests
         buttons.Rows[3].Hotkey.Text = "Ctrl+Shift+F"; // the overlay page's "travar / editar posição"
         Assert.Equal("Este atalho já é usado por outra ação", buttons.Rows[3].Hotkey.Error);
         r.Sched.FireAll();
-        if (r.Conn.Of<UpdateSettings>().Count > 0)
-        {
-            var h = LastSent(r).Hotkeys;
-            Assert.Equal(HotkeySettings.DefaultStintPlus, h.StintPlus);
-            Assert.Equal(HotkeySettings.DefaultStintAuto, h.StintAuto);
-        }
+        // every conflicting field keeps its confirmed value, so nothing differs from what the Agent has
+        Assert.Empty(r.Conn.Of<UpdateSettings>());
+
+        // a valid edit next to the conflicts is sent, and the conflicting fields still carry their confirmed values
+        buttons.Rows[2].Hotkey.Text = "Ctrl+Alt+Down";
+        r.Sched.FireAll();
+        var h = LastSent(r).Hotkeys;
+        Assert.Equal("Ctrl+Alt+Down", h.StintMinus);
+        Assert.Equal((HotkeySettings.DefaultTogglePage, HotkeySettings.DefaultStintPlus, HotkeySettings.DefaultStintAuto),
+            (h.TogglePage, h.StintPlus, h.StintAuto));
+    }
+
+    [Fact]
+    public async Task Repeat_learn_click_while_waiting_sends_nothing()
+    {
+        var r = await Online();
+        var row = r.Vm.Buttons.Rows[0];
+        row.AprenderCommand.Execute(null);
+        row.AprenderCommand.Execute(null);
+        Assert.Single(r.Conn.Of<LearnButton>());
+        Assert.True(row.IsWaiting);
     }
 
     [Fact]

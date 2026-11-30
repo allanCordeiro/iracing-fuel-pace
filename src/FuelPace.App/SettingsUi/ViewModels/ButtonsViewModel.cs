@@ -144,6 +144,7 @@ public sealed partial class ButtonsViewModel : SettingsSectionViewModel
 
     internal void Learn(CommandRowViewModel row)
     {
+        if (row.State == LearnState.Waiting) return; // a second request would let the first one's timeout end this wait
         if (!Out.IsConnected)
         {
             row.State = LearnState.Offline;

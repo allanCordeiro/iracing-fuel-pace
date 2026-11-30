@@ -505,6 +505,18 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_newer_schema_file_is_not_migrated_and_gets_no_bak()
+    {
+        File.WriteAllText(SettingsPath, """{"schemaVersion":4,"overlay":{"scale":1.2}}""");
+        var before = File.ReadAllText(SettingsPath);
+        var store = new SettingsStore(_dir);
+        store.Load();
+        Assert.Null(store.LastLoadMigratedFrom);
+        Assert.False(File.Exists(SettingsPath + ".bak"));
+        Assert.Equal(before, File.ReadAllText(SettingsPath));
+    }
+
+    [Fact]
     public void Stops_settings_are_normalized()
     {
         static StopsSettings N(StopsSettings s) => new AppSettings { Stops = s }.Normalize().Stops;
