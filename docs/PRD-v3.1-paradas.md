@@ -4,7 +4,7 @@
 >
 > **Base:** este documento é um **delta** sobre o `docs/PRD-v3-leitura-rapida.md` (v3), que por sua vez é delta sobre o `docs/PRD.md` (v2.1). O que não for citado aqui continua valendo como está na v3 e na v2.1.
 >
-> **Como ler:** cada seção diz o que **acrescenta**, **altera** ou **reverte** na v3/v2.1. Itens marcados *(decisão do Claude)* foram escolhas de projeto, não pedidos do Allan, e podem ser revistos.
+> **Como ler:** cada seção diz o que **acrescenta**, **altera** ou **reverte** na v3/v2.1. Itens marcados *(decisão do Claude)* foram escolhas de projeto, não pedidos do Allan, e podem ser revistos. Itens marcados *(decisão do Allan, data)* foram decididos pelo Allan durante a execução (2026-11-29/30) e prevalecem sobre o texto original.
 >
 > **Execução:** o plano é `docs/superpowers/plans/2026-11-29-fuelpace-v3.1-paradas.md`; as decisões de implementação ficam em `docs/v3.1/decisoes*.md`.
 
@@ -56,6 +56,13 @@ Os dois arredondamentos são conservadores: a autonomia nunca aparece maior do q
 
 O critério V3-7 (texto não ultrapassa a borda) passa a valer com os valores mais largos `dá 99.9 v`, `faltam 999.9` e `box em 99.9`.
 
+**Textos do F4 com decimal** *(decisão do Allan, 2026-11-30)*: com decimais, `dá` e `faltam` não cabem juntos a 12 px. A fonte do F4 fica **sempre em 12 px** (sem tamanho intermediário) e os textos encurtam:
+- modo corrida: `{COMB} L·{N.N} v·falta {N.N}` (sem `dá`, sem espaços em volta dos pontos; `stint {N.N}` no lugar de `falta` no modo stint manual);
+- PIT (NÃO FACTÍVEL): duas linhas, `{COMB} L·{N.N} v` e, embaixo, `falta {N.N}`;
+- modo com paradas: `{COMB} L · [BOX] em {N.N}`, **sem `dá`** (§5).
+
+O caso mais largo, `100.0 L·99.9 v·falta 999.9` com `~2.30` à direita, cabe em 12 px. Vocabulário: o painel compacto e o inativo continuam com voltas inteiras (`dá 25 v`); a P2 usa `faltam` (`faltam 652 L`); o F4 usa `N.N v·falta N.N`.
+
 ## 4. Modo com paradas (novo)
 
 ### 4.1 Quando liga
@@ -90,6 +97,8 @@ Isso vale para qualquer prova com parada obrigatória por combustível, de 1h a 
   - quando o piloto pressiona **+1 volta / −1 volta** (§7.2);
   - quando o estado do engine fica NÃO FACTÍVEL com o `X` atual (o piloto gastou mais do que podia): `X` cai automaticamente para o maior valor factível, e a pílula `BOX ↓` aparece por uma volta. *(decisão do Claude)*
 - O `+1` só é aceito se o novo `ALVO` for ≥ `limite_factível`. Senão, o comando é ignorado e a pílula `MÁX` aparece por 2 s.
+- **Último stint** *(decisão do Allan, 2026-11-30)*: `box em` nunca passa de `faltam`. `Lr_stint` é limitado ao `Lr` até a bandeirada (no alvo, no `+1 v` e na queda automática); o `X` fica onde está. Um `+1` que levaria a volta de box para depois da bandeirada é recusado com `MÁX`.
+- **±1 na volta de saída** *(decisão do Allan, 2026-11-30)*: depois de uma parada com reabastecimento, um ±1 antes da primeira passagem pela linha congela o `X` como manual. A passagem pela linha não o recalcula; só o comando "voltar ao automático" devolve o `X` automático.
 - No modo com paradas, o engine recebe `L_rest = Lr_stint`, pelo modo stint que a v2.1 já tem (§7.3 da v2.1). As fórmulas não mudam. Por isso, nesse modo, a F1 **nunca mostra `PIT FALTAM`**.
 
 ## 5. Página 1 · Stint (altera a §4 e a §5 da v3, no modo com paradas)
@@ -104,7 +113,7 @@ No modo com paradas:
 │   ◄──────────────┼▮╎────────────────►    │  F2 (centro = ALVO do stint)
 │   VOLTA 2.37   ÚLT 2.38   MÉD 2.37       │  F3
 │  ─────────────────────────────────────── │
-│   98.0 L · dá 41.1 v · [BOX] em 41.0  ATÉ 2.38│  F4
+│   98.0 L · [BOX] em 41.0         ATÉ 2.38 │  F4
 └──────────────────────────────────────────┘
                                 ● REC 4/9  JANELA
 ```
@@ -114,7 +123,7 @@ No modo com paradas:
 | F1 | mesmos estados e regras da v3 (AZUL `OK FOLGA`, VERMELHO `ECONOMIZE`), calculados com `L_rest = Lr_stint` |
 | F1, complemento no AZUL (novo) | `+1 v −{d}`: quanto baixar por volta para esticar o stint uma volta. `d = ref − (C − res) / (Lr_stint + 1)`, com 2 casas. Só aparece se `(C − res) / (Lr_stint + 1) ≥ limite_factível` |
 | F2 | igual à v3, com o centro no `ALVO` do stint |
-| F4 | `{COMB} L · dá {N.N} v · [BOX] em {N.N}` e `ATÉ/ALVO {A}` à direita. O chip `[BOX]` ocupa o lugar de `faltam` |
+| F4 | `{COMB} L · [BOX] em {N.N}` e `ATÉ/ALVO {A}` à direita, sempre a 12 px, sem `dá` *(decisão do Allan, 2026-11-30; §3)*. O chip `[BOX]` ocupa o lugar de `faltam` |
 | Pílula `JANELA` (nova) | aparece quando a janela de pit está aberta (§6.3) |
 | Pílula `PIT? AMARELA` (nova) | aparece sob caution com a janela aberta |
 | Pílula `+1 PARADA` (nova) | aparece quando o `X` escolhido cai antes da abertura da janela (parar ali acrescenta uma parada) |
@@ -174,13 +183,14 @@ Na v3.1, essa linha é informativa. Se o piloto decidir tentar, ele usa o `+1 v`
 - Página 2 no modo corrida: L1 `SEM PARADA · sobra x L`, L3 e L4 continuam aparecendo, L2 some.
 - Sem baseline nem `MÉD`: os números ficam `—` e a página continua acessível.
 - Com `t_L` estimado (caution): `~` nos números que dependem de `Lr`, como na v3.
+- **No pit road** (DP4) *(decisão do Allan, 2026-11-29/30)*: a P2 aparece normal, sem esmaecer e sem o auto-hide, mesmo com o engine INATIVO, para conferir `PARADAS` e `PRÓX` no box. Isso vale **só com o piloto no carro**. Fora do carro (garagem, espectador, colega pilotando) tudo fica INATIVO, como na v3, e o pit road do colega não troca a página.
 
 ## 7. Troca de página e comandos (novo; traz o CFG-09)
 
 ### 7.1 Regras
 - **Manual:** botão no volante ou atalho alterna entre P1 e P2 a qualquer momento.
 - **Automática** (CFG-V31-02, cada regra pode ser desligada):
-  - entrar no pit road → P2; sair do pit road → P1;
+  - entrar no pit road → P2; sair do pit road → P1, exceto sob caution: saindo do pit road com a caution ainda ativa, a P2 fica até a bandeira verde *(decisão do Allan, 2026-11-30)*;
   - início de caution → P2; bandeira verde → P1.
 - A troca manual vale até o próximo gatilho automático.
 - Pílula `P2` enquanto a página 2 estiver na tela.
@@ -254,7 +264,7 @@ tools/FuelPace.Preview             ← ALTERADO · gera também p1-stint.svg e p
 
 ## 12. Critérios de aceite v3.1
 
-Valem todos os critérios da v3, com o V3-3 atualizado pela §3 (ex.: `C = 74,0`, `MÉD = 2,37` → `dá 31.0 v`; `Lr = 32` → `faltam 32.0`).
+Valem todos os critérios da v3, com o V3-3 atualizado pela §3 (ex.: `C = 74,0`, `MÉD = 2,37` → `dá 31.0 v`; `Lr = 32` → `faltam 32.0`). Os valores abaixo são os da view; no F4 eles aparecem com os textos curtos da §3 (`31.0 v·falta 32.0`; no modo com paradas, sem `dá`).
 
 Fixture: `res = 0,5`, `cap = 100` → `U = 99,5`, `MÉD = ref = 2,37`, `lim = 2,23`, `S = 0,20`, na linha (`LapDistPct = 0`), `LapAtual = 100`.
 
@@ -288,7 +298,7 @@ Fixture: `res = 0,5`, `cap = 100` → `U = 99,5`, `MÉD = ref = 2,37`, `lim = 2,
 
 **V31-11 · Migração:** `settings.json` v2 → v3 preserva tudo. Perfis antigos sem `pitEntryPct` e `pitLossSec` carregam sem erro.
 
-**V31-12 · Preview:** `FuelPace.Preview` gera `p1-stint-azul.svg`, `p1-stint-vermelho.svg` e `p2-prova.svg` com os dados de V31-2 e V31-3.
+**V31-12 · Preview:** `FuelPace.Preview` gera `p1-stint-azul.svg`, `p1-stint-vermelho.svg` e `p2-prova.svg` com os dados de V31-2 e V31-3 (e, desde a integração, `p1-stint-box-vermelho.svg`: `Lr_stint = 1,0`, chip vermelho `BOX esta volta`).
 
 **V31-13 · Manual no Windows:** numa prova com pelo menos 2 paradas: (a) ler `BOX em` e o chip a cada volta sem segundo olhar; (b) usar `+1 v` por botão do volante pelo menos uma vez; (c) conferir na P2, no box, se `PARADAS` e `PRÓX` batem com o que foi abastecido.
 
