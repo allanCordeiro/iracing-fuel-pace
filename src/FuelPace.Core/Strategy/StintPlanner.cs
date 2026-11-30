@@ -14,10 +14,15 @@ public struct PlannerInput
     public SignalState FlagRawState, ShownState;
 
     /// <summary>Enabled: CFG-V31-01 automatic and no manual stint mode. RefuelledThisStop: the fuel rose more than 0.05 L
-    /// on pit road (or the driver
-    /// came back to the car), kept set until the first line crossing outside INATIVO. CrossedLine: this run saw the
-    /// start/finish line. RaceStart: the green flag of a race.</summary>
+    /// on pit road (or the driver came back to the car), kept set until the first line crossing outside INATIVO.
+    /// CrossedLine: this run saw the start/finish line. RaceStart: the green flag of a race (PRD §4.3 "na largada"); it
+    /// cannot move X today: before the green the engine is INATIVO, so the planner is still in race mode and only enters
+    /// stops mode, choosing X, one lap later (V31-5). Kept for the contract and for a future mode kept across the start.</summary>
     public bool Enabled, Inactive, OnPitRoad, RefuelledThisStop, CrossedLine, RaceStart;
+
+    /// <summary>Lr to the flag (engine call 1; on pit road DP4's last one). Lr_stint never exceeds it (the user's decision,
+    /// fix round 1: in the last stint "box em" ≤ "faltam"). NaN or ≤ 0 = unknown: no cap.</summary>
+    public double LapsToFlag;
 }
 
 /// <summary>
@@ -40,9 +45,17 @@ public sealed class StintPlanner
     /// <summary>DP7: how long the MÁX pill stays, in session seconds.</summary>
     public const double MaxPillS = 2;
 
+    /// <summary>The last <see cref="Update"/> changed the plan for a reason the driver should see at once: the mode, a
+    /// ±1 or auto, the line fixing X after a refuelled stop, X gone by, or V31-7's drop. The provisional out-lap value is
+    /// not one (the pipeline then keeps the shown state's hysteresis, the anti-flicker rule).</summary>
+    public bool NewPlan { get; private set; }
+
     private PlanMode _mode;
     private int _x = -1;
     private bool _manual, _boxDown;
+    /// <summary>The driver moved X by ±1 on the out-lap of a refuelled stop: neither the provisional value nor the line
+    /// that ends the out-lap takes it back (only auto does).</summary>
+    private bool _outLapManual;
     private double _maxUntil = double.NegativeInfinity;
     /// <summary>The lap position (Lap + LapDistPct) where the flag state first asked for the other mode.</summary>
     private bool _hasPending;
@@ -82,42 +95,60 @@ public sealed class StintPlanner
         _cmdDelta = 0;
         _cmdAuto = false;
 
+        var modeBefore = _mode;
+        NewPlan = false;
         // Off, no usable tank (Review Focus 4) or nothing to plan with: the v3 behaviour.
         if (!p.Enabled || !(p.UsableTankL > 0) || !(p.PlanMeanL > 0) || double.IsNaN(p.FuelL))
         {
             ToRace();
             _hasPending = false;
+            NewPlan = modeBefore != PlanMode.Race;
             return;
         }
 
-        bool changed = UpdateMode(in p);
+        bool entered = UpdateMode(in p);
+        NewPlan = _mode != modeBefore;
         if (_mode == PlanMode.Race) return;
 
         if (p.CrossedLine) _boxDown = false; // DP7: BOX ↓ lasts until the next line crossing
-        if (changed) SetAuto(in p);
+        if (!p.RefuelledThisStop) _outLapManual = false; // the stop's out-lap is over
+        bool moved = entered;
+        if (entered) SetAuto(in p);
         if (!p.Inactive)
         {
-            // The crossing after a refuelled stop fixes X; on the out-lap before it X is the provisional automatic value.
-            if (p.RaceStart || p.RefuelledThisStop || LapsToBox(in p, _x) <= 0)
+            // The crossing after a refuelled stop fixes X; on the out-lap before it X is the provisional automatic value,
+            // which is no new plan (the shown state keeps its hysteresis). A ±1 on the out-lap is the driver's X: kept.
+            if (p.RefuelledThisStop && !_outLapManual)
             {
                 SetAuto(in p);
-                changed = true;
+                moved = true;
+                NewPlan |= p.CrossedLine;
+            }
+            else if (p.RaceStart || LapsToBox(in p, _x) <= 0)
+            {
+                SetAuto(in p);
+                moved = NewPlan = true;
             }
             if (auto)
             {
                 SetAuto(in p);
-                changed = true;
+                _outLapManual = false;
+                moved = NewPlan = true;
             }
-            changed |= ApplyDelta(in p, delta);
+            if (ApplyDelta(in p, delta))
+            {
+                moved = NewPlan = true;
+                if (p.RefuelledThisStop) _outLapManual = true;
+            }
             // V31-7: the shown state (with this X) went NOT FEASIBLE: X falls to the largest feasible lap.
-            if (!changed && p.ShownState == SignalState.NotFeasible) Drop(in p);
+            if (!moved && p.ShownState == SignalState.NotFeasible && Drop(in p)) NewPlan = true;
         }
 
         s.Mode = PlanMode.Stops;
         s.BoxLap = _x;
         s.BoxLapManual = _manual;
         double lr = Math.Max(0, LapsToBox(in p, _x));
-        s.BoxLapsRemaining = lr;
+        s.BoxLapsRemaining = Capped(in p, lr);
         s.PlusOneSaveL = PlusOneSave(in p, lr);
         if (_boxDown) s.Pills |= StopsPills.BoxDown;
         if (p.SessionTime < _maxUntil && p.SessionTime >= _maxUntil - MaxPillS) s.Pills |= StopsPills.Max;
@@ -175,7 +206,7 @@ public sealed class StintPlanner
     {
         _mode = PlanMode.Race;
         _x = -1;
-        _manual = _boxDown = false;
+        _manual = _boxDown = _outLapManual = false;
         _maxUntil = double.NegativeInfinity;
     }
 
@@ -188,14 +219,14 @@ public sealed class StintPlanner
         _manual = false;
     }
 
-    /// <summary>±1 one lap at a time: +1 only while the new target is still ≥ the feasible limit (else MÁX for 2 s); −1
-    /// never behind the car. True when X moved.</summary>
+    /// <summary>±1 one lap at a time: +1 only while the new target is still ≥ the feasible limit and the new box lap comes
+    /// before the flag (else MÁX for 2 s); −1 never behind the car. True when X moved.</summary>
     private bool ApplyDelta(in PlannerInput p, int delta)
     {
         bool moved = false;
         for (; delta > 0; delta--)
         {
-            if (!Feasible(in p, _x + 1))
+            if (PastTheFlag(in p, LapsToBox(in p, _x + 1)) || !Feasible(in p, _x + 1))
             {
                 _maxUntil = p.SessionTime + MaxPillS;
                 break;
@@ -212,26 +243,35 @@ public sealed class StintPlanner
         return moved;
     }
 
-    /// <summary>V31-7: the largest feasible X below the current one (the next pit entry when none is), with BOX ↓.</summary>
-    private void Drop(in PlannerInput p)
+    /// <summary>V31-7: the largest feasible X below the current one (the next pit entry when none is), with BOX ↓. Nothing
+    /// when the current X is feasible (with the cap at the flag). True when X fell.</summary>
+    private bool Drop(in PlannerInput p)
     {
         int min = MinBoxLap(in p);
-        if (_x <= min) return;
+        if (_x <= min || Feasible(in p, _x)) return false;
         int x = _x - 1;
         while (x > min && !Feasible(in p, x)) x--;
         _x = x;
         _manual = false;
         _boxDown = true;
+        return true;
     }
 
-    /// <summary>The engine's comparison (§7.4), on the values rounded to 0.01: (C − res) / Lr_stint ≥ lim.</summary>
+    /// <summary>The engine's comparison (§7.4), on the values rounded to 0.01: (C − res) / Lr_stint ≥ lim, with Lr_stint
+    /// capped at the flag.</summary>
     private static bool Feasible(in PlannerInput p, int x) =>
-        StopsMath.Round2((p.FuelL - p.ReserveL) / LapsToBox(in p, x)) >= StopsMath.Round2(p.FeasibleMinL);
+        StopsMath.Round2((p.FuelL - p.ReserveL) / Capped(in p, LapsToBox(in p, x))) >= StopsMath.Round2(p.FeasibleMinL);
 
-    /// <summary>§5 "+1 v −{d}": d = ref − (C − res) / (Lr_stint + 1), only while that target is feasible; never below 0
-    /// (the current pace already stretches the stint).</summary>
+    /// <summary>The user's decision (fix round 1): in the last stint Lr_stint never exceeds the laps to the flag.</summary>
+    private static double Capped(in PlannerInput p, double lr) => p.LapsToFlag > 0 && lr > p.LapsToFlag ? p.LapsToFlag : lr;
+
+    private static bool PastTheFlag(in PlannerInput p, double lr) => p.LapsToFlag > 0 && lr > p.LapsToFlag + StopsMath.Epsilon;
+
+    /// <summary>§5 "+1 v −{d}": d = ref − (C − res) / (Lr_stint + 1), only while that target is feasible and that lap comes
+    /// before the flag; never below 0 (the current pace already stretches the stint).</summary>
     private static double PlusOneSave(in PlannerInput p, double lr)
     {
+        if (PastTheFlag(in p, lr + 1)) return double.NaN;
         double next = (p.FuelL - p.ReserveL) / (lr + 1);
         if (double.IsNaN(p.RefL) || !(StopsMath.Round2(next) >= StopsMath.Round2(p.FeasibleMinL))) return double.NaN;
         return Math.Max(0, p.RefL - next);

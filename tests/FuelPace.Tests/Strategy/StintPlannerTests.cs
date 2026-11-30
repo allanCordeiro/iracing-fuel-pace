@@ -397,6 +397,131 @@ public class StintPlannerTests
         Assert.Equal(140, Run(p, start).BoxLap);
     }
 
+    [Fact] // fix round 1: a ±1 on the out-lap is the driver's X; neither the provisional value nor the line overrides it
+    public void Plus_one_on_the_out_lap_sticks_through_the_line()
+    {
+        var p = InStops();
+        var outLap = At(97, 0.2, 90);
+        outLap.RefuelledThisStop = true;
+        Run(p, outLap);
+
+        p.Adjust(+1);
+        outLap = At(97, 0.3, 89.76);
+        outLap.RefuelledThisStop = true;
+        var s = Run(p, outLap);
+        Assert.Equal(97 + 36 + 1, s.BoxLap); // the provisional 97 + floor(89.26 / 2.37 − 0.7), plus one
+        Assert.True(s.BoxLapManual);
+        Assert.True(p.NewPlan);
+
+        outLap = At(97, 0.5, 89.3);
+        outLap.RefuelledThisStop = true;
+        s = Run(p, outLap);
+        Assert.Equal(134, s.BoxLap);
+        Assert.False(p.NewPlan);
+
+        var line = At(98, 0, 88);
+        line.CrossedLine = line.RefuelledThisStop = true;
+        s = Run(p, line);
+        Assert.Equal(134, s.BoxLap);
+        Assert.True(s.BoxLapManual);
+        Assert.Equal(134, Run(p, At(98, 0.5, 86.8)).BoxLap);
+
+        p.BackToAuto(); // only "auto" returns it to the automatic value
+        s = Run(p, At(98, 0.6, 86.6));
+        Assert.Equal(98 + (int)Math.Floor(86.1 / 2.37 - 0.4), s.BoxLap);
+        Assert.False(s.BoxLapManual);
+    }
+
+    [Fact] // fix round 1: a +1 on the out-lap still respects MÁX
+    public void Plus_one_on_the_out_lap_is_refused_past_the_limit()
+    {
+        var p = InStops();
+        var outLap = At(97, 0.3, 89.76);
+        outLap.RefuelledThisStop = true;
+        Assert.Equal(133, Run(p, outLap).BoxLap);
+        p.Adjust(+5); // 134 (2.368), 135 (2.305), 136 (2.245); 137: 89.26 / 40.7 = 2.19 < 2.23
+        outLap = At(97, 0.3, 89.76, t: 7000);
+        outLap.RefuelledThisStop = true;
+        var s = Run(p, outLap);
+        Assert.Equal(136, s.BoxLap);
+        Assert.True(s.Pills.HasFlag(StopsPills.Max));
+    }
+
+    [Fact] // fix round 1: the provisional out-lap value is not a new plan (the shown hysteresis keeps its anti-flicker)
+    public void Only_a_real_change_of_plan_is_a_new_plan()
+    {
+        var p = new StintPlanner();
+        Run(p, At(89, 0, 22.4));
+        Assert.False(p.NewPlan);
+        Run(p, At(90, 0, 20)); // entering stops mode
+        Assert.True(p.NewPlan);
+        Run(p, At(90, 0.5, 18.8));
+        Assert.False(p.NewPlan);
+
+        var outLap = At(97, 0.2, 90);
+        outLap.RefuelledThisStop = true;
+        Run(p, outLap); // provisional
+        Assert.False(p.NewPlan);
+        var line = At(98, 0, 88);
+        line.CrossedLine = line.RefuelledThisStop = true;
+        Run(p, line); // the line fixes X
+        Assert.True(p.NewPlan);
+        p.Adjust(-1);
+        Run(p, At(98, 0.1, 87.8));
+        Assert.True(p.NewPlan);
+        p.BackToAuto();
+        Run(p, At(98, 0.2, 87.5));
+        Assert.True(p.NewPlan);
+        var drop = At(120, 0, 30);
+        drop.ShownState = SignalState.NotFeasible;
+        Run(p, drop);
+        Assert.True(p.NewPlan);
+    }
+
+    [Fact] // fix round 1 (the user's decision): in the last stint "box em" never exceeds "faltam"; X stays
+    public void Last_stint_box_lap_is_capped_at_the_flag()
+    {
+        var (p, _) = AfterRefuelAtLap100(); // X 140, Lr_stint 41
+        var i = At(100, 0, 98);
+        i.LapsToFlag = 30;
+        var s = Run(p, i);
+        Assert.Equal(140, s.BoxLap);
+        Assert.Equal(30, s.BoxLapsRemaining, 9);
+        Assert.True(double.IsNaN(s.PlusOneSaveL)); // no "+1 v" past the flag
+
+        p.Adjust(+1); // the flag comes first: refused, MÁX
+        i.SessionTime = 9000;
+        s = Run(p, i);
+        Assert.Equal(140, s.BoxLap);
+        Assert.True(s.Pills.HasFlag(StopsPills.Max));
+
+        // a box lap before the flag is not touched by the cap, and +1 works up to it
+        p.Adjust(-15);
+        s = Run(p, i);
+        Assert.Equal(125, s.BoxLap);
+        Assert.Equal(26, s.BoxLapsRemaining, 9);
+        Assert.Equal(0, s.PlusOneSaveL); // 97.5 / 27 = 3.61: the pace already stretches it
+        p.Adjust(+4); // 126 … 129: Lr_stint 30 = the flag; 130 would pass it
+        s = Run(p, i);
+        Assert.Equal(129, s.BoxLap);
+        Assert.Equal(30, s.BoxLapsRemaining, 9);
+        p.Adjust(+1);
+        i.SessionTime = 9100;
+        s = Run(p, i);
+        Assert.Equal(129, s.BoxLap);
+        Assert.True(s.Pills.HasFlag(StopsPills.Max));
+
+        // the V31-7 drop judges the capped Lr_stint: 29.5 L to X (15 laps) is 1.97 < 2.23, but to the flag (13) it is 2.27
+        var (q, _) = AfterRefuelAtLap100();
+        var late = At(126, 0, 30);
+        late.LapsToFlag = 13;
+        late.ShownState = SignalState.NotFeasible;
+        s = Run(q, late);
+        Assert.Equal(140, s.BoxLap);
+        Assert.Equal(13, s.BoxLapsRemaining, 9);
+        Assert.False(s.Pills.HasFlag(StopsPills.BoxDown));
+    }
+
     // ---- the pills that depend on the race outlook (§5)
 
     static StopsState WithOutlook(PlanMode mode, double boxLapsRemaining, int stops, int opensIn)
