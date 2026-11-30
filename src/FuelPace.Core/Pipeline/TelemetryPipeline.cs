@@ -25,6 +25,8 @@ public sealed class TelemetryPipeline : ILapSink
     private const int TraceEvery = 10;
     private const int UnlimitedLaps = 32767;
     private const int NoRequest = 0, StartRequest = 1, StopRequest = 2;
+    /// <summary>PRD v3.1 §4.3: the fuel rise on pit road that counts as a refuel.</summary>
+    private const float RefuelRiseL = 0.05f;
 
     private readonly TimeProvider _clock;
     private readonly ProfileStore? _store;
@@ -74,6 +76,27 @@ public sealed class TelemetryPipeline : ILapSink
     private bool _hasPrevState;
     private SignalState _prevRaw, _prevShown;
     private InsightKind _prevInsight;
+
+    // PRD v3.1 stops mode, telemetry thread only.
+    /// <summary>The plan of the last strategy run: a new mode or X resets the shown state's hysteresis.</summary>
+    private PlanMode _planMode;
+    private int _planBoxLap = -1;
+    /// <summary>DP4: the Lr to the flag, the feasible limit and the "~" of the last run outside INATIVO.</summary>
+    private double _outlookLr = double.NaN, _outlookLim = double.NaN;
+    private bool _outlookEstimate;
+    /// <summary>A line crossing in the car since the last strategy run (any tick), and the lap of the last frame in the car.</summary>
+    private bool _crossed, _hasLapInCar;
+    private int _lapInCar;
+    /// <summary>RefuelledThisStop: the fuel rose more than <see cref="RefuelRiseL"/> on pit road, or the driver came back to
+    /// the car; kept until the first line crossing outside INATIVO. <see cref="_stopFuel"/>: the lowest fuel since pit entry
+    /// (the fuel on track before it).</summary>
+    private bool _refuelled, _outOfCar;
+    private float _stopFuel = float.NaN;
+    /// <summary>The session state of the last strategy run (-1 none), for the race start.</summary>
+    private int _runSessionState = -1;
+    /// <summary>The auto-mode config for the flag call in a manual stint mode (page 2 counts to the flag); rebuilt only when
+    /// the config changes.</summary>
+    private StrategyConfig? _flagCfgFor, _flagCfg;
 
     /// <param name="glance">The display settings of the v3 view; by default <see cref="GlanceConfig.Default"/> with the
     /// strategy's reserve.</param>
@@ -237,6 +260,7 @@ public sealed class TelemetryPipeline : ILapSink
             _hasSessionNum = true;
         }
         _stint.Update(in f);
+        TrackStop(in f);
         // PRD v3.1 §9 (front E): pit entry and pit loss, learned every frame and saved off the telemetry thread.
         _pitLearner.Update(in f, Positive(_stint.MeanLapS, ctx?.Baseline?.LapMeanS ?? double.NaN));
         if (_pitLearner.TryTake(out var pitEntryPct, out var pitLossSec)) SaveLearned(ctx, pitEntryPct, pitLossSec);
@@ -269,6 +293,42 @@ public sealed class TelemetryPipeline : ILapSink
         _pitLearner.Reset();
         _lastLapL = _lastLapTimeS = double.NaN;
         _lastLapInvalid = false;
+        _planMode = PlanMode.Race;
+        _planBoxLap = -1;
+        _outlookLr = _outlookLim = double.NaN;
+        _outlookEstimate = false;
+        _crossed = _hasLapInCar = _refuelled = _outOfCar = false;
+        _stopFuel = float.NaN;
+        _runSessionState = -1;
+    }
+
+    /// <summary>PRD v3.1 §4.3, every frame: the line crossings and the refuel of a stop, seen only with the driver in the
+    /// car (outside it the fuel reads 0). Coming back to the car counts as a refuel (Review Focus 1: a driver swap), so X
+    /// is chosen again at the next line.</summary>
+    private void TrackStop(in TelemetryFrame f)
+    {
+        if (!f.IsOnTrack || f.IsReplayPlaying)
+        {
+            _outOfCar = true;
+            // DP4 (fix round 1): page 2 must not show, on the return, an Lr from before a driver swap.
+            _outlookLr = _outlookLim = double.NaN;
+            _outlookEstimate = false;
+            return;
+        }
+        if (_hasLapInCar && f.Lap > _lapInCar) _crossed = true;
+        _lapInCar = f.Lap;
+        _hasLapInCar = true;
+        if (_outOfCar)
+        {
+            _outOfCar = false;
+            _refuelled = true;
+        }
+        if (f.OnPitRoad || f.PlayerCarInPitStall)
+        {
+            if (f.FuelLevel - _stopFuel > RefuelRiseL) _refuelled = true;
+            if (!(f.FuelLevel >= _stopFuel)) _stopFuel = f.FuelLevel;
+        }
+        else _stopFuel = f.FuelLevel;
     }
 
     public void OnLapCompleted(in CompletedLap lap)
@@ -346,55 +406,118 @@ public sealed class TelemetryPipeline : ILapSink
             RecValid = recording ? _capture.ValidCount : 0,
             RecTotal = recording ? _capture.TotalCount : 0,
             Race = RaceOf(session, f.SessionLapsRemainEx),
-            // DP1: the stops planner's L_rest; none until front A wires engine call 2 (DP2).
+            // DP1: none for the v3 call and engine call 1; engine call 2 sets it in stops mode.
             LapsRemainingOverride = double.NaN,
         };
 
-        // ---- PRD v3.1 stops mode (front A). DP5: the stint commands are taken here, once per strategy run.
+        // ---- PRD v3.1 stops mode. DP5: the stint commands are taken here, once per strategy run.
         var stopsCfg = Volatile.Read(ref _stopsCfg);
         TakeStintCommands();
-
-        // Front A (DP2): with CFG-V31-01 automatic and cfg.Mode == Auto this single call becomes call 1 (to the flag, a
-        // fresh SignalHysteresis and the real _lapsHold) and the displayed call 2 (the real _hysteresis, a copy of
-        // _lapsHold, LapsRemainingOverride = Lr_stint in stops mode), with the planner between them.
-        var s = FuelStrategyEngine.Compute(in input, baseline, cfg, ref _hysteresis, ref _lapsHold);
-
-        double usableTank = UsableTank(ctx, stopsCfg, cfg.ReserveL);
+        double cap = TankCapacity(ctx, stopsCfg);
+        double usableTank = cap > 0 && cap - cfg.ReserveL > 0 ? cap - cfg.ReserveL : double.NaN;
+        double planMean = FirstKnown(_stint.MeanFuelL, _stint.PreviousStintMeanL, baseline?.FuelMeanL ?? double.NaN); // DP3
+        bool onPit = f.OnPitRoad || f.PlayerCarInPitStall;
+        bool crossed = _crossed;
+        _crossed = false;
         var plan = new PlannerInput
         {
             SessionTime = f.SessionTime, FuelL = f.FuelLevel, ReserveL = cfg.ReserveL, LapDistPct = f.LapDistPct,
-            PlanMeanL = s.MeanL, // DP3 (front A): the current stint, else the previous one, else the baseline
-            FeasibleMinL = s.FeasibleMinL, UsableTankL = usableTank,
-            PitEntryPct = ctx?.Profile?.PitEntryPct ?? double.NaN,
-            RefL = FirstKnown(s.LapProjectionL, s.LastLapL, s.MeanL),
-            Lap = f.Lap,
-            FlagRawState = s.State, ShownState = s.State, // front A: call 1's raw state, call 2's shown state
+            PlanMeanL = planMean, UsableTankL = usableTank, PitEntryPct = ctx?.Profile?.PitEntryPct ?? double.NaN,
+            Lap = f.Lap, Inactive = input.Inactive, OnPitRoad = onPit, RefuelledThisStop = _refuelled, CrossedLine = crossed,
+            RaceStart = input.IsRaceSession && f.SessionState == 4 && _runSessionState is >= 1 and <= 3,
+            // DP1: CFG-V31-01 automatic and no manual stint mode
             Enabled = stopsCfg.Auto && cfg.Mode == LapsMode.Auto,
-            Inactive = input.Inactive, OnPitRoad = f.OnPitRoad,
-            // front A: refuel on pit road (> 0.05 L), the line crossing and the race start
         };
+        _runSessionState = f.SessionState;
+        // DP4: on pit road with the driver in the car, page 2 (and the last-stint cap) keep the Lr of the last run
+        // outside INATIVO; it is forgotten when the driver leaves the car (TrackStop).
+        bool driverOnPit = ctx is not null && onPit && f.IsOnTrack && !f.IsReplayPlaying && f.SessionState is 4 or 5;
         var stops = StopsState.None;
-        _planner.Update(in plan, ref stops);
+        var shownInput = input;
+        OverlayState s, flag;
+
+        if (!plan.Enabled)
+        {
+            // The v3 path: one call, the real hysteresis and lap history (DP2).
+            s = FuelStrategyEngine.Compute(in input, baseline, cfg, ref _hysteresis, ref _lapsHold);
+            flag = s;
+            if (cfg.Mode == LapsMode.Stint)
+            {
+                // Page 2 counts to the flag, not to the end of the manual stint: an extra call after the shown one, which
+                // it leaves untouched (the stint count does not use the lap history).
+                var fresh = default(SignalHysteresis);
+                flag = FuelStrategyEngine.Compute(in input, baseline, FlagConfig(cfg), ref fresh, ref _lapsHold);
+            }
+            _planner.Update(in plan, ref stops); // off: race mode, and the commands taken above are dropped
+        }
+        else
+        {
+            // DP2 call 1: to the flag, a fresh hysteresis (the raw state) and the real lap history.
+            var fresh = default(SignalHysteresis);
+            flag = FuelStrategyEngine.Compute(in input, baseline, cfg, ref fresh, ref _lapsHold);
+            plan.LapsToFlag = !input.Inactive ? flag.LapsRemaining : driverOnPit ? _outlookLr : double.NaN;
+            // Call 2 with the X of the last run, on copies: the planner drops X (V31-7) on the run whose shown state
+            // would go NOT FEASIBLE, so stops mode never shows PIT. Lr_stint is capped at the flag, as the planner does.
+            double probe = Math.Max(0, StintPlanner.LapsToBox(_planBoxLap, f.Lap, f.LapDistPct, plan.PitEntryPct));
+            if (plan.LapsToFlag > 0 && probe > plan.LapsToFlag) probe = plan.LapsToFlag;
+            shownInput.LapsRemainingOverride = _planMode == PlanMode.Stops ? probe : double.NaN;
+            var hysteresis = _hysteresis;
+            var laps = _lapsHold;
+            s = FuelStrategyEngine.Compute(in shownInput, baseline, cfg, ref hysteresis, ref laps);
+
+            plan.FlagRawState = flag.State;
+            plan.ShownState = s.State;
+            plan.FeasibleMinL = KnownLimit(flag.FeasibleMinL, s.FeasibleMinL);
+            plan.RefL = FirstKnown(input.LapProjectionL, input.LastLapL, flag.MeanL); // the engine's ref
+            _planner.Update(in plan, ref stops);
+
+            if (stops.Mode == _planMode && stops.BoxLap == _planBoxLap)
+                _hysteresis = hysteresis;
+            else
+            {
+                // X or the mode moved: call 2 again with the new Lr_stint. A new plan (mode, ±1, auto, the line fixing X,
+                // X gone by, V31-7) is a new target, not noise, so its state shows at once; the provisional out-lap value
+                // keeps the hysteresis (the v2.1 anti-flicker rule).
+                shownInput.LapsRemainingOverride = stops.Mode == PlanMode.Stops ? stops.BoxLapsRemaining : double.NaN;
+                if (_planner.NewPlan) _hysteresis = default;
+                laps = _lapsHold;
+                s = FuelStrategyEngine.Compute(in shownInput, baseline, cfg, ref _hysteresis, ref laps);
+            }
+        }
+        _planMode = stops.Mode;
+        _planBoxLap = stops.BoxLap;
+        if (crossed && !input.Inactive) _refuelled = false; // the planner fixed X at this crossing
+
+        if (!input.Inactive)
+        {
+            _outlookLr = flag.LapsRemaining;
+            _outlookEstimate = flag.TargetIsEstimate;
+            if (!double.IsNaN(flag.FeasibleMinL)) _outlookLim = flag.FeasibleMinL;
+        }
         var outlookIn = new OutlookInput
         {
             FuelL = f.FuelLevel, ReserveL = cfg.ReserveL, UsableTankL = usableTank,
-            LapsToFlag = s.LapsRemaining, // front A: call 1's Lr (DP4: the last one outside INATIVO)
-            MeanL = plan.PlanMeanL, LapDistPct = f.LapDistPct, FeasibleMinL = s.FeasibleMinL, FuelVsTimeB = s.FuelVsTimeB,
+            LapsToFlag = !input.Inactive || driverOnPit ? _outlookLr : double.NaN,
+            MeanL = planMean, LapDistPct = f.LapDistPct, FeasibleMinL = KnownLimit(flag.FeasibleMinL, _outlookLim),
+            FuelVsTimeB = baseline?.FuelVsTime?.B ?? double.NaN,
             PitLossS = ctx?.Profile?.PitLossSec ?? double.NaN, SplashMarginLaps = stopsCfg.SplashMarginLaps,
-            FreeTankAtBoxL = double.NaN, // front A
-            IsEstimate = s.TargetIsEstimate,
-            Stints = StintHistory.None, // front A: the per-stint means of this session
+            // §6.3: the splash is capped by the room in the tank at X: cap − (C − Lr_stint × MÉD)
+            FreeTankAtBoxL = stops.Mode == PlanMode.Stops ? cap - Math.Max(0, f.FuelLevel - stops.BoxLapsRemaining * planMean) : double.NaN,
+            IsEstimate = input.Inactive ? _outlookEstimate : flag.TargetIsEstimate,
+            Stints = _stint.History,
         };
         stops.Outlook = RaceOutlookCalculator.Compute(in outlookIn);
         stops.OnPitRoad = f.OnPitRoad;
         stops.Caution = input.Caution;
+        stops.InCar = f.IsOnTrack && !f.IsReplayPlaying;
+        stops.Pills |= StintPlanner.OutlookPills(in stops, input.Caution);
         s.Stops = stops;
 
         var view = GlanceViewBuilder.Build(in s, in Volatile.Read(ref _glance).Value);
         var raceView = RaceViewBuilder.Build(in s);
         long versionBefore = Overlay.Version;
         Overlay.Publish(in s, in view, in raceView);
-        EmitStrategyDiagnostics(in input, in s, baseline, cfg, versionBefore);
+        EmitStrategyDiagnostics(in shownInput, in s, baseline, cfg, versionBefore);
     }
 
     /// <summary>DP5: hands the pending stint commands to the planner ("auto" first, then the net ±1 asked after it).</summary>
@@ -406,21 +529,37 @@ public sealed class TelemetryPipeline : ILapSink
         if (delta != 0) _planner.Adjust(delta);
     }
 
-    /// <summary>PRD v3.1 §4.2: U = cap − res, with the manual tank of CFG-V31-05 when set; NaN when the tank is unknown
-    /// (Review Focus 4: no stops mode, "—" on page 2).</summary>
-    private static double UsableTank(SessionContext? ctx, StopsConfig stops, double reserveL)
+    /// <summary>PRD v3.1 §4.2: the tank capacity, the manual one of CFG-V31-05 when set; U = cap − res is NaN when it is
+    /// unknown or not above the reserve (Review Focus 4: no stops mode, "—" on page 2).</summary>
+    private static double TankCapacity(SessionContext? ctx, StopsConfig stops) =>
+        double.IsNaN(stops.TankOverrideL) ? ctx?.Info.TankCapacityL ?? double.NaN : stops.TankOverrideL;
+
+    private static double KnownLimit(double a, double b) => double.IsNaN(a) ? b : a;
+
+    /// <summary>The config of the flag call in a manual stint mode: the same, counting the laps automatically.</summary>
+    private StrategyConfig FlagConfig(StrategyConfig cfg)
     {
-        double cap = double.IsNaN(stops.TankOverrideL) ? ctx?.Info.TankCapacityL ?? double.NaN : stops.TankOverrideL;
-        return cap > 0 && cap - reserveL > 0 ? cap - reserveL : double.NaN;
+        if (!ReferenceEquals(cfg, _flagCfgFor))
+        {
+            _flagCfg = cfg with { Mode = LapsMode.Auto };
+            _flagCfgFor = cfg;
+        }
+        return _flagCfg!;
     }
 
     /// <summary>PRD v3.1 §9 (front E): the learned pit values go to the profile on the I/O thread, and the saved document
     /// replaces the one in use (as a saved capture does), so the planner sees them without a reload. Rare (once per stop),
-    /// so the closure is fine; a value learned before the session info arrived is dropped.</summary>
+    /// so the closure (in <see cref="EnqueueLearned"/>) is fine; a value learned before the session info arrived is dropped.</summary>
     private void SaveLearned(SessionContext? ctx, double? pitEntryPct, double? pitLossSec)
     {
         if (ctx is null || _store is not { } store || _io is not { } io) return;
-        string key = ctx.ProfileKey;
+        EnqueueLearned(store, io, ctx.ProfileKey, pitEntryPct, pitLossSec);
+    }
+
+    /// <summary>Its own method: a lambda that captures parameters makes the compiler allocate the closure on entry, so
+    /// in <see cref="SaveLearned"/> it would allocate before the null checks, on every learned stop without a store.</summary>
+    private void EnqueueLearned(ProfileStore store, BackgroundWorkQueue io, string key, double? pitEntryPct, double? pitLossSec)
+    {
         if (!io.Enqueue(() =>
             {
                 if (store.UpdateLearned(key, pitEntryPct, pitLossSec) is { } doc) InstallSavedProfile(key, doc);
