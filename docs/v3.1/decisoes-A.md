@@ -25,3 +25,13 @@
 - `FreeTankAtBoxL` → `cap − max(0, C − Lr_stint × MÉD)`; NaN fora do modo com paradas (splash sem limite) → combustível negativo na volta X não aumenta o espaço livre.
 - `SaveLearned` → o `io.Enqueue(() => …)` foi para `EnqueueLearned`, chamado depois dos testes de nulo → um lambda que captura parâmetros aloca a closure na entrada do método (72 B por parada aprendida sem store; achado da frente E).
 - Testes de pipeline → `StopsPipelineTests` alimenta `TelemetryPipeline.Tick` direto com quadros do `LapSim` a 20 Hz (sem .ibt) e uma baseline de ritmo 20 s → o `Rig` de `TelemetryPipelineTests` é privado e o .ibt deixaria as provas longas lentas; a fiação (detector, stint, estratégia) é a mesma.
+
+## Rodada de correção 1
+
+- ±1 na volta de saída de uma parada com reabastecimento → o X vira do piloto (`BoxLapManual`): nem o valor provisório nem o cruzamento que fecha a volta de saída o sobrescrevem; só o `auto` devolve o automático; o `MÁX` vale como sempre → decisão do revisor (antes o +1 durava 100 ms e o chip piscava).
+- Histerese do estado exibido → só volta ao início numa mudança de plano de verdade (`StintPlanner.NewPlan`: modo, ±1, auto, a linha fixando o X, X que passou, queda do V31-7); o X provisório da volta de saída recalcula a chamada 2 com a histerese real → a regra anti-piscar da v2.1 continua valendo nessa volta.
+- Troca de piloto → ao ver o piloto fora do carro, o pipeline esquece o `Lr`, o `lim` e o `~` da P2 (DP4) → na volta ao carro, no pit road, a P2 mostra `—` até a primeira execução na pista, em vez de um `Lr` de antes da troca.
+- Último stint (decisão do Allan) → `Lr_stint` nunca passa do `Lr` até a bandeirada; o X fica onde está. O teto vale no valor publicado (`box em ≤ faltam`), no `L_rest` do engine (chamada 2 e a de prova), no aceite do +1 (recusado com `MÁX` quando a volta nova passaria da bandeirada), no `+1 v` (some) e na queda do V31-7 (julga o `Lr_stint` com teto). Feito no planejador, com `PlannerInput.LapsToFlag` (o `Lr` da chamada 1; no pit road, o do DP4) → testável no planejador puro e o mesmo valor que a P2 mostra.
+- `RaceStart` → mantido (contrato) e documentado como inalcançável hoje: antes da verde o engine está INATIVO, o planejador ainda está no modo corrida e só entra no modo com paradas (escolhendo o X) uma volta depois (V31-5).
+- Modo stint manual → a chamada até a bandeirada usa o `_lapsHold` real, então ele avança também no modo stint → inofensivo (a conta de stint não o usa, e ao voltar ao automático ele é o que o automático teria); é a única diferença em relação ao caminho da v3.
+- `StopsState.InCar` → `f.IsOnTrack && !f.IsReplayPlaying`, preenchido ao lado de `OnPitRoad`/`Caution` (pedido da frente C).

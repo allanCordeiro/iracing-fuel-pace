@@ -10,3 +10,9 @@ Nenhum nome ou tipo da Onda 0 mudou. Acréscimos:
 - Engine: `TargetIsEstimate` ganhou `&& double.IsNaN(input.LapsRemainingOverride)` (flag de exibição; autorizado nas notas da frente A).
 - Semântica de `PlannerInput.RefuelledThisStop` (documentada no campo): fica ligado do reabastecimento (ou da volta ao carro) até o primeiro cruzamento fora do INATIVO; nesse intervalo, fora do INATIVO, o X segue o automático.
 - Semântica de `PlannerInput.ShownState`: o estado exibido da chamada 2 com o X da execução anterior (o pipeline faz essa chamada antes do planejador).
+
+## Rodada de correção 1
+
+- `PlannerInput.LapsToFlag` (double; NaN ou ≤ 0 = sem teto): o `Lr` até a bandeirada; o planejador limita `Lr_stint` a ele (decisão do Allan, último stint).
+- `public bool StintPlanner.NewPlan { get; }`: a última `Update` mudou o plano por um motivo que o piloto deve ver na hora; o pipeline só zera a histerese exibida nesse caso.
+- `StopsState.InCar` (bool): o piloto está no carro. A frente C acrescenta o mesmo campo; a integração resolve a sobreposição (mesmo nome, tipo e expressão).
