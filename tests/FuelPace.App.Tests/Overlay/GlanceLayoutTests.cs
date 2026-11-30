@@ -429,7 +429,7 @@ public sealed class GlanceLayoutTests
     {
         var d = Build(Red());
         var fuel = Text(d, "74.0");
-        Assert.Equal((FontRole.Value, 600, 12f), (fuel.Role, fuel.Weight, fuel.SizePx)); // V3-3 values with one decimal fit at the mid size
+        Assert.Equal((FontRole.Value, 600, 12f), (fuel.Role, fuel.Weight, fuel.SizePx)); // V3-3 values with one decimal fit at 12 px
         Assert.Equal(White, fuel.Color);
         Assert.Equal(11f, fuel.X, 0.01);
         var rest = Text(d, " L·31.0 v·falta 32.0");
@@ -467,7 +467,7 @@ public sealed class GlanceLayoutTests
         var val = Text(d, "2.23");
         var laps = Text(d, "falta 34.0");
         Assert.Equal((12f, 12f, 12f), (fuel.SizePx, rest.SizePx, laps.SizePx));
-        Assert.Equal((FontRole.Value, 12f, Label), (alvo.Role, alvo.SizePx, alvo.Color)); // PRD v3 §5.4: 12 px, at the mid size
+        Assert.Equal((FontRole.Value, 12f, Label), (alvo.Role, alvo.SizePx, alvo.Color)); // PRD v3 §5.4: 12 px
         Assert.Equal((15f, 8f), (val.SizePx, min.SizePx));
         // line 1: fuel and laps possible on the left; alvo · MÍN value on the right
         Assert.True(rest.Continuation);

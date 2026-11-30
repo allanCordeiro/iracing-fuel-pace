@@ -330,7 +330,8 @@ public static class GlanceLayout
             bool target = v.TargetLabel != TargetLabel.None, pit = v.TargetLabel == TargetLabel.PitMin;
             bool stops = v.IsStops && !pit;
 
-            // left: COMB, then " L · dá N.N v · faltam N.N" (or "stint N.N", or the BOX chip); in PIT the laps left go to the second line
+            // left: COMB, then "L·N.N v·falta N.N" (or "stint N.N"), or " L · [BOX] em N.N" in stops mode; in PIT the laps
+            // left go to the second line
             Span<char> fuel = stackalloc char[16], rest = stackalloc char[40], value = stackalloc char[16], grey = stackalloc char[24], tail = stackalloc char[16];
             int nf = NumberFormat.Fixed(v.Fuel, 1, fuel);
             int nr = Cat(rest, 0, stops ? " L · " : " L·");
@@ -372,8 +373,7 @@ public static class GlanceLayout
             float wv = target ? W(value[..nv], FontRole.ValueBold, 700, TargetFont, 0) : 0;
             float ww = target ? TargetGap * k + W(word, FontRole.Label, 600, SupportLabelFont, SupportLabelSpacing) : 0;
 
-            const float f = 1; // one size: the texts are what is shortened, never the font
-
+            // one size (12 px): the texts are what is shortened, never the font
             float rx = xr;
             if (target)
             {
@@ -383,20 +383,20 @@ public static class GlanceLayout
                 T(word, FontRole.Label, 600, SupportLabelFont, SupportLabelSpacing, false, GlanceTheme.Label, rx, bl);
                 if (pit)
                 {
-                    rx -= TargetGap * k + W(grey[..ng], FontRole.Value, 400, PitTargetFont * f, 0);
-                    T(grey[..ng], FontRole.Value, 400, PitTargetFont * f, 0, false, GlanceTheme.Label, rx, bl);
+                    rx -= TargetGap * k + W(grey[..ng], FontRole.Value, 400, PitTargetFont, 0);
+                    T(grey[..ng], FontRole.Value, 400, PitTargetFont, 0, false, GlanceTheme.Label, rx, bl);
                 }
             }
-            float wf = T(fuel[..nf], FontRole.Value, 600, AutonomyFont * f, 0, false, GlanceTheme.Text, xl, bl);
-            float wr = T(rest[..nl], FontRole.Value, 400, AutonomyFont * f, 0, false, GlanceTheme.Secondary, xl + wf, bl, true);
+            float wf = T(fuel[..nf], FontRole.Value, 600, AutonomyFont, 0, false, GlanceTheme.Text, xl, bl);
+            float wr = T(rest[..nl], FontRole.Value, 400, AutonomyFont, 0, false, GlanceTheme.Secondary, xl + wf, bl, true);
             if (stops)
             {
                 float cx = xl + wf + wr;
-                cx += BoxChip(chip, v.Box, cx, bl, AutonomyFont * f);
-                if (nt > 0) T(tail[..nt], FontRole.Value, 400, AutonomyFont * f, 0, false, GlanceTheme.Secondary, cx, bl);
+                cx += BoxChip(chip, v.Box, cx, bl, AutonomyFont);
+                if (nt > 0) T(tail[..nt], FontRole.Value, 400, AutonomyFont, 0, false, GlanceTheme.Secondary, cx, bl);
             }
             if (pit)
-                T(rest[line2..nr], FontRole.Value, 400, AutonomyFont * f, 0, false, GlanceTheme.Secondary, xl, bl + (AutonomyH + Gap) * k);
+                T(rest[line2..nr], FontRole.Value, 400, AutonomyFont, 0, false, GlanceTheme.Secondary, xl, bl + (AutonomyH + Gap) * k);
         }
 
         /// <summary>Width of the BOX chip at <paramref name="size"/> (1x px).</summary>
