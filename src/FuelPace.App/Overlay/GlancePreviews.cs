@@ -44,14 +44,15 @@ public static class GlancePreviews
 
     /// <summary>
     /// PRD v3.1 V31-2 and V31-3 (fixture: res 0.5, cap 100, MÉD 2.37, lim 2.23): the engine and planner outputs behind
-    /// <c>p1-stint-azul</c> (C 98.0, X = 140), <c>p1-stint-vermelho</c> (after +1: X = 141) and <c>p2-prova</c> (Lr 300, C 60.0).
+    /// <c>p1-stint-azul</c> (C 98.0, X = 140), <c>p1-stint-vermelho</c> (after +1: X = 141), <c>p1-stint-box-vermelho</c>
+    /// (the box lap, Lr_stint = 1.0, C 3.0) and <c>p2-prova</c> (Lr 300, C 60.0).
     /// </summary>
     public static IReadOnlyDictionary<string, OverlayState> V31Inputs { get; } = BuildV31Inputs();
 
     /// <summary>The previews; declared after the inputs above, which the static initializers must have set first.</summary>
     public static IReadOnlyList<GlancePreview> All { get; } = Build();
 
-    /// <summary>The three PRD v3.1 previews (V31-12), built by the builders from <see cref="V31Inputs"/>.</summary>
+    /// <summary>The three PRD v3.1 previews (V31-12) and the red chip, built by the builders from <see cref="V31Inputs"/>.</summary>
     public static IReadOnlyList<GlancePreview> V31 { get; } = BuildV31();
 
     static Dictionary<string, OverlayState> BuildInputs()
@@ -101,6 +102,10 @@ public static class GlancePreviews
         };
         var blue = Page(SignalState.Blue, 41, 2.37 - 97.5 / 42, 140, StopsPills.Window);
         var red = Page(SignalState.Red, 42, N, 141, StopsPills.Window);
+        // the box lap: Lr_stint = 1.0 with 3.0 L (2.5 L over the reserve for one lap): the red "BOX esta volta" chip
+        var box = Page(SignalState.Blue, 1, N, 140, StopsPills.Window);
+        box.FuelL = 3.0;
+        box.TargetL = 2.5;
         var race = new OverlayState
         {
             State = SignalState.NotFeasible, FuelL = 98.0, LapsRemaining = 300, MeanL = 2.37, LapProjectionL = 2.37, LastLapL = 2.37,
@@ -118,7 +123,10 @@ public static class GlancePreviews
                 },
             },
         };
-        return new(StringComparer.Ordinal) { ["p1-stint-azul"] = blue, ["p1-stint-vermelho"] = red, ["p2-prova"] = race };
+        return new(StringComparer.Ordinal)
+        {
+            ["p1-stint-azul"] = blue, ["p1-stint-vermelho"] = red, ["p1-stint-box-vermelho"] = box, ["p2-prova"] = race,
+        };
     }
 
     static List<GlancePreview> BuildV31()
@@ -126,11 +134,13 @@ public static class GlancePreviews
         var o = Options();
         var blue = GlancePreviews.V31Inputs["p1-stint-azul"];
         var red = GlancePreviews.V31Inputs["p1-stint-vermelho"];
+        var box = GlancePreviews.V31Inputs["p1-stint-box-vermelho"];
         var race = GlancePreviews.V31Inputs["p2-prova"];
         return
         [
             new("p1-stint-azul", GlanceViewBuilder.Build(in blue, SampleConfig), o),
             new("p1-stint-vermelho", GlanceViewBuilder.Build(in red, SampleConfig), o),
+            new("p1-stint-box-vermelho", GlanceViewBuilder.Build(in box, SampleConfig), o),
             new("p2-prova", default, o, RaceViewBuilder.Build(in race)),
         ];
     }
@@ -218,7 +228,8 @@ public static class GlancePreviews
         return All.Count;
     }
 
-    /// <summary>Writes the PRD v3.1 previews (<c>p1-stint-azul.svg</c>, <c>p1-stint-vermelho.svg</c>, <c>p2-prova.svg</c>); returns the count.</summary>
+    /// <summary>Writes the PRD v3.1 previews (<c>p1-stint-azul.svg</c>, <c>p1-stint-vermelho.svg</c>,
+    /// <c>p1-stint-box-vermelho.svg</c>, <c>p2-prova.svg</c>); returns the count.</summary>
     public static int WriteAllV31(string dir)
     {
         Directory.CreateDirectory(dir);

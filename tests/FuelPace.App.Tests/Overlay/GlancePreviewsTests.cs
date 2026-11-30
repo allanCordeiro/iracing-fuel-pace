@@ -151,7 +151,7 @@ public sealed class GlancePreviewsTests
 
     // ---- PRD v3.1 V31-12: the three stops-mode previews ----
 
-    static readonly string[] ExpectedV31 = ["p1-stint-azul", "p1-stint-vermelho", "p2-prova"];
+    static readonly string[] ExpectedV31 = ["p1-stint-azul", "p1-stint-vermelho", "p1-stint-box-vermelho", "p2-prova"];
 
     static GlancePreview GetV31(string name) => GlancePreviews.V31.Single(p => p.Name == name);
 
@@ -167,7 +167,7 @@ public sealed class GlancePreviewsTests
     }
 
     [Fact]
-    public void V31_previews_are_the_three_of_the_spec()
+    public void V31_previews_are_the_three_of_the_spec_and_the_red_chip()
     {
         Assert.Equal(ExpectedV31, GlancePreviews.V31.Select(p => p.Name));
     }
@@ -196,6 +196,17 @@ public sealed class GlancePreviewsTests
         foreach (var s in new[] { "ECONOMIZE", "0.05", "−2%", " em 42.0", "ALVO", "2.32" })
             Assert.Contains(s, t);
         Assert.DoesNotContain(t, x => x.StartsWith("+1 v"));
+    }
+
+    [Fact] // PRD v3.1 §5.1 (integration): the last lap of the stint, Lr_stint = 1.0, shows the red chip without "em"
+    public void V31_red_box_chip_preview_is_the_box_lap()
+    {
+        var p = GetV31("p1-stint-box-vermelho");
+        var v = p.View;
+        Assert.Equal((true, 1.0f, BoxLevel.Red), (v.IsStops, v.BoxIn, v.Box));
+        var t = V31Texts(p);
+        Assert.Contains("BOX esta volta", t);
+        Assert.DoesNotContain(t, x => x.StartsWith(" em "));
     }
 
     [Fact]
@@ -228,7 +239,7 @@ public sealed class GlancePreviewsTests
         try
         {
             int n = GlancePreviews.WriteAllV31(dir);
-            Assert.Equal(3, n);
+            Assert.Equal(4, n);
             var files = Directory.GetFiles(dir).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
             Assert.Equal(ExpectedV31.Select(e => e + ".svg").Order(StringComparer.Ordinal), files);
             foreach (var f in Directory.GetFiles(dir))
