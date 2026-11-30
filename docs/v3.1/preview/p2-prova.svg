@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="207" viewBox="0 0 380 207">
+<rect width="380" height="207" fill="#1C2026"/>
+<rect width="380" height="89.01" fill="#3A4552"/>
+<rect y="89.01" width="380" height="117.99" fill="#262B31"/>
+<polygon points="174.8,89.01 205.2,89.01 380,207 0,207" fill="#3B4048"/>
+<rect y="169.74" width="380" height="37.26" fill="#0E1013"/>
+<g transform="translate(40 40)">
+<rect x="0" y="0" width="300" height="105" rx="6" fill="#0A0C10" fill-opacity="0.6"/>
+<text x="11" y="23.8" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600" letter-spacing="0.88" fill="#A9B2BD">PARADAS</text>
+<text x="75.52" y="23.8" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="21" font-weight="700" fill="#F2F4F7">7</text>
+<text x="94.12" y="23.8" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="400" fill="#D5DAE0">(6.6)</text>
+<text x="202.6" y="23.8" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="400" fill="#D5DAE0">faltam 652 L</text>
+<text x="11" y="50" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.8" fill="#A9B2BD">−1 PARADA</text>
+<text x="79" y="50" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="15" font-weight="700" fill="#A9B2BD">2.19</text>
+<text x="121" y="50" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="15" font-weight="600" fill="#A9B2BD">−8%</text>
+<text x="280.9" y="50" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="15" font-weight="700" fill="#A9B2BD">✗</text>
+<text x="11" y="73.4" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="8" font-weight="600" letter-spacing="0.8" fill="#A9B2BD">JANELA</text>
+<text x="53.44" y="73.4" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="13" font-weight="400" fill="#D5DAE0">7–25 v</text>
+<text x="217" y="73.4" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="8" font-weight="600" letter-spacing="0.8" fill="#A9B2BD">PRÓX:</text>
+<text x="250" y="73.4" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="13" font-weight="600" fill="#F2F4F7">CHEIO</text>
+<text x="11" y="95.6" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="8" font-weight="600" letter-spacing="0.8" fill="#A9B2BD">STINTS</text>
+<text x="53.44" y="95.6" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="400" fill="#D5DAE0">2.37 · 2.41 · 2.39*</text>
+<rect x="274" y="109" width="26" height="18" rx="5" fill="#0A0C10" fill-opacity="0.6"/>
+<text x="281" y="121" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="600" fill="#F2F4F7">P2</text>
+</g>
+</svg>
