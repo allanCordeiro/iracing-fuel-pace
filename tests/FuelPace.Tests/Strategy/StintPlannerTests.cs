@@ -365,12 +365,25 @@ public class StintPlannerTests
         var s = Run(p, line);
         Assert.Equal(142, s.BoxLap); // 102 + floor(41.139 − 1)
         Assert.False(s.BoxLapManual);
-        // the refuel flag without a crossing does nothing
-        p.Adjust(-1);
-        Run(p, At(102, 0.5, 96.8));
-        var mid = At(102, 0.6, 96.6);
-        mid.RefuelledThisStop = true;
-        Assert.Equal(141, Run(p, mid).BoxLap);
+    }
+
+    [Fact] // the out-lap of a refuelled stop: the X of the stint before must not survive it ("BOX esta volta" after the stop)
+    public void After_a_refuelled_stop_X_follows_the_automatic_value_until_the_line()
+    {
+        var p = InStops(); // X = 97, chosen on 20 L
+        var outLap = At(97, 0.2, 90); // refuelled, pit exit before the line
+        outLap.RefuelledThisStop = true;
+        var s = Run(p, outLap);
+        Assert.Equal(97 + (int)Math.Floor(89.5 / 2.37 - 0.8), s.BoxLap); // the provisional automatic X, not 97
+        Assert.True(s.BoxLapsRemaining > 30);
+
+        var line = At(98, 0, 88);
+        line.CrossedLine = line.RefuelledThisStop = true;
+        s = Run(p, line);
+        int x = 98 + (int)Math.Floor(87.5 / 2.37 - 1);
+        Assert.Equal(x, s.BoxLap);
+        // fixed from the crossing on, even though the automatic value would move
+        Assert.Equal(x, Run(p, At(98, 0.5, 80)).BoxLap);
     }
 
     [Fact] // the race start chooses X again (as a refuelled pit exit does)

@@ -14,7 +14,9 @@ public struct PlannerInput
     public SignalState FlagRawState, ShownState;
 
     /// <summary>Enabled: CFG-V31-01 automatic and no manual stint mode. RefuelledThisStop: the fuel rose more than 0.05 L
-    /// on pit road. CrossedLine: this run saw the start/finish line. RaceStart: the green flag of a race.</summary>
+    /// on pit road (or the driver
+    /// came back to the car), kept set until the first line crossing outside INATIVO. CrossedLine: this run saw the
+    /// start/finish line. RaceStart: the green flag of a race.</summary>
     public bool Enabled, Inactive, OnPitRoad, RefuelledThisStop, CrossedLine, RaceStart;
 }
 
@@ -24,9 +26,11 @@ public struct PlannerInput
 /// <para>
 /// X is chosen automatically on entering stops mode, at the first line crossing after a pit exit with a refuel (or after the
 /// driver was out of the car, which the pipeline reports the same way) and at the race start; then it stays fixed for the
-/// stint. It only moves by ±1 / auto (§7.2), by V31-7's drop when the shown state goes NOT FEASIBLE, or when it went by
-/// without a stop (it cannot stay behind the car). While INATIVO (pit road, out of the car) X does not move and the commands
-/// are dropped.
+/// stint. On the out-lap before that crossing it follows the automatic value (the pipeline keeps
+/// <see cref="PlannerInput.RefuelledThisStop"/> set until the crossing), so the X of the stint before never survives the
+/// stop. After that it only moves by ±1 / auto (§7.2), by V31-7's drop when the shown state goes NOT FEASIBLE, or when it
+/// went by without a stop (it cannot stay behind the car). While INATIVO (pit road, out of the car) X does not move and the
+/// commands are dropped.
 /// </para>
 /// <para><see cref="Update"/>'s <see cref="PlannerInput.ShownState"/> must be the displayed state with the X of the previous
 /// run (the pipeline probes engine call 2 before the planner), so the drop happens on the run that would show PIT.</para>
@@ -93,7 +97,8 @@ public sealed class StintPlanner
         if (changed) SetAuto(in p);
         if (!p.Inactive)
         {
-            if (p.RaceStart || (p.CrossedLine && p.RefuelledThisStop) || LapsToBox(in p, _x) <= 0)
+            // The crossing after a refuelled stop fixes X; on the out-lap before it X is the provisional automatic value.
+            if (p.RaceStart || p.RefuelledThisStop || LapsToBox(in p, _x) <= 0)
             {
                 SetAuto(in p);
                 changed = true;
@@ -232,11 +237,17 @@ public sealed class StintPlanner
         return Math.Max(0, p.RefL - next);
     }
 
-    /// <summary>§4.3: Lr_stint = (X − LapAtual) + (pit entry − LapDistPct); the pit entry is the line until it is learned.</summary>
-    private static double LapsToBox(in PlannerInput p, int x) => (x - p.Lap) + (PitEntry(in p) - p.LapDistPct);
+    /// <summary>§4.3: Lr_stint = (X − LapAtual) + (pit entry − LapDistPct); the pit entry is the line until it is learned
+    /// (<paramref name="pitEntryPct"/> NaN or outside (0, 1]). Negative once X went by.</summary>
+    public static double LapsToBox(int boxLap, int lap, double lapDistPct, double pitEntryPct) =>
+        (boxLap - lap) + (PitEntry(pitEntryPct) - lapDistPct);
+
+    private static double LapsToBox(in PlannerInput p, int x) => LapsToBox(x, p.Lap, p.LapDistPct, p.PitEntryPct);
 
     /// <summary>The first X still ahead of the car: this lap before its pit entry, else the next one.</summary>
     private static int MinBoxLap(in PlannerInput p) => p.LapDistPct < PitEntry(in p) ? p.Lap : p.Lap + 1;
 
-    private static double PitEntry(in PlannerInput p) => p.PitEntryPct is > 0 and <= 1 ? p.PitEntryPct : 1;
+    private static double PitEntry(in PlannerInput p) => PitEntry(p.PitEntryPct);
+
+    private static double PitEntry(double pitEntryPct) => pitEntryPct is > 0 and <= 1 ? pitEntryPct : 1;
 }
