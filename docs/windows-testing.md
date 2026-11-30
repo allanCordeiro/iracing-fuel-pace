@@ -4,7 +4,7 @@ Este guia vem no zip como `LEIA-ME.md`. Leva uns 15 minutos para o primeiro test
 
 ## 1. Baixar
 
-- No GitHub: aba **Actions**, último run verde da branch em teste (`feat/v3-glance` para a v3), seção **Artifacts**, baixar `fuelpace-windows` (um zip; descompactado, tem a pasta `out/` com os dois zips):
+- No GitHub: aba **Actions**, último run verde da branch em teste (`feat/v3.1-paradas` para a v3.1), seção **Artifacts**, baixar `fuelpace-windows` (um zip; descompactado, tem a pasta `out/` com os dois zips):
   - `FuelPace-<versão>-win-x64-debug.zip`: **use este para testar** (traz o modo debug ligado e o FakeSim).
   - `FuelPace-<versão>-win-x64.zip`: versão normal, sem debug.
 - A página de **Releases** só passa a ter os zips quando uma versão (tag `v…`) for publicada.
@@ -53,17 +53,36 @@ Use o overlay numa corrida (ou treino com limite de voltas/tempo). Desde a v3 el
 1. **Decisão** (fundo na cor do estado): `ECONOMIZE 0.08 −3%` no vermelho (economize 0,08 L por volta), `OK FOLGA 2.7 L` no azul (sobram 2,7 L), `PIT FALTAM 2.3 L` quando não fecha nem economizando.
 2. **Barra de delta** (só no azul e no vermelho): a linha do meio é o alvo por volta, o marcador é a volta atual (projeção) e o traço fino é a última volta; à esquerda gasta menos, à direita mais. Na ponta da escala o marcador vira um triângulo.
 3. **Apoio:** `VOLTA`, `ÚLT` e `MÉD` (L/volta).
-4. **Autonomia:** `74.0 L · dá 31 v · faltam 32` e, à direita, `ALVO` (vermelho: o que é preciso fazer por volta), `ATÉ` (azul: o máximo que dá para gastar) ou `alvo · MÍN` (PIT).
+4. **Autonomia:** `74.0 L·31.0 v·falta 32.0` (combustível, quantas voltas ele dá e quantas faltam, com uma casa decimal desde a v3.1) e, à direita, `ALVO` (vermelho: o que é preciso fazer por volta), `ATÉ` (azul: o máximo que dá para gastar) ou `alvo · MÍN` (PIT, com `falta N.N` na linha de baixo). As voltas que o tanque dá são arredondadas para baixo e as que faltam, para cima: `31.0 v·falta 31.1` já diz que não fecha.
 
 Embaixo do painel aparecem pílulas quando valem: `● REC 4/9` (captura ligada), `BoP≠` (baseline com BoP ou tanque diferentes) e `~ CAUTION` (alvo estimado durante bandeira amarela). Sem baseline, o painel fica **compacto**: combustível, `dá N v · M min` e o apoio. Não existe mais a linha de insight.
 
 Na seção **LAYOUT** de **Configurações › Overlay e cálculo** dá para desligar a barra, mudar a escala dela (±0,05 a ±0,50 L/v), trocar o complemento do vermelho de `%` para segundos por volta (`s/v`, precisa de baseline com ajuste consumo × tempo) e tirar o `MÉD` do apoio. A prévia da tela muda na hora.
 
+## 6a. Provas com paradas (v3.1)
+
+Numa prova em que o tanque não chega ao fim (endurance, ou qualquer prova com parada obrigatória), o overlay da v3 ficava em `PIT` o tempo todo. Na v3.1 ele percebe isso sozinho: depois de **uma volta inteira** sem conseguir fechar a prova, entra no **modo com paradas** e passa a guiar o **stint**, até a volta de box. Quando a prova volta a fechar sem parar (último stint, amarela longa), ele volta ao modo da v3 depois de mais uma volta. Dá para desligar em **Configurações › Provas com paradas**.
+
+**Página 1 · Stint** (no modo com paradas):
+- O alvo (`ALVO`/`ATÉ`) é o do stint: chegar à **volta de box** planejada, não à bandeirada. O bloco nunca mostra `PIT` nesse modo.
+- Última linha: `98.0 L · [BOX] em 41.0`: o chip `BOX` e quantas voltas faltam até o box. O chip é neutro, fica **âmbar** com 3 voltas ou menos e **vermelho** (`BOX esta volta`) com 1 ou menos.
+- No azul, à direita do bloco, `+1 v −0.05`: quanto baixar por volta para esticar o stint em uma volta.
+- A volta de box é escolhida no primeiro cruzamento da linha depois de reabastecer e fica fixa durante o stint. **Ctrl+Shift+↑** (+1 volta) e **Ctrl+Shift+↓** (−1 volta) ajustam; **Ctrl+Shift+0** volta ao automático. Um `+1` que não fecha é recusado e aparece a pílula `MÁX`. Se você gastar mais do que podia, a volta de box cai sozinha e aparece `BOX ↓`.
+- Pílulas novas: `JANELA` (a janela de pit está aberta), `PIT? AMARELA` (amarela com a janela aberta) e `+1 PARADA` (parar na volta escolhida acrescenta uma parada).
+
+**Página 2 · Prova:** `PARADAS 7 (6.6)` e quanto combustível ainda falta comprar; `−1 PARADA 2.19 −8%` com `✓` (dá para tirar uma parada economizando) ou `✗`; a janela de pit (`JANELA 7–25 v`) e quanto pôr na próxima parada (`PRÓX: CHEIO`, ou os litros do splash final); e o consumo médio dos últimos stints (`STINTS 2.37 · 2.41 · 2.39*`, o atual com `*`). A pílula `P2` mostra que é a página 2.
+
+**Troca de página:** **Ctrl+Shift+P** alterna. Sozinha, ela vai para a P2 ao entrar no pit road e sob amarela, e volta para a P1 ao sair do pit road e na bandeira verde (saindo do pit sob amarela, a P2 fica até a verde). No pit road, com você no carro, a P2 aparece normal, sem esmaecer, para conferir `PARADAS` e `PRÓX` no box. Fora do carro (colega pilotando, garagem, replay) o overlay fica inativo como antes. As duas regras automáticas podem ser desligadas em **Configurações › Provas com paradas**.
+
+**Botões do volante:** em **Configurações › Botões**, clique em **Aprender botão** na linha do comando e aperte o botão do volante (10 s). Use botões que **não** estejam mapeados no iRacing. Os atalhos de teclado dos quatro comandos também mudam ali.
+
+Também em **Provas com paradas**: a margem do splash final (padrão 1 volta), o tanque manual (quando o automático não serve) e os limites do chip (âmbar 3, vermelho 1). O FuelPace aprende sozinho onde fica a entrada do pit e quanto tempo uma parada custa, e guarda isso no perfil do carro e da pista.
+
 ## 7. Durante o teste: marcadores
 
 Aperte **Ctrl+Shift+M** sempre que algo parecer errado (aparece um aviso "Marcador N" na bandeja). Se puder, anote o número e o que viu.
 
-Outros atalhos: **Ctrl+Shift+F** modo edição (arrastar o overlay), **Ctrl+Shift+H** mostrar/ocultar. Dá para mudar em Configurações › Overlay e cálculo. Confira se nenhum deles é um atalho seu no iRacing: o atalho registrado pelo FuelPace não chega ao jogo.
+Outros atalhos: **Ctrl+Shift+F** modo edição (arrastar o overlay), **Ctrl+Shift+H** mostrar/ocultar (mudam em Configurações › Overlay e cálculo); **Ctrl+Shift+P** página, **Ctrl+Shift+↑/↓** ±1 volta no stint e **Ctrl+Shift+0** volta de box automática (mudam em Configurações › Botões). Confira se nenhum deles é um atalho seu no iRacing: o atalho registrado pelo FuelPace não chega ao jogo.
 
 ## 8. Depois: gerar o pacote
 
@@ -111,6 +130,21 @@ Antes: desmarque **Ocultar fora da pista** e use uma sessão com limite de volta
 - [ ] **Complemento do vermelho** em `s/v`: no vermelho aparece `+x.x s` no lugar de `−N%` (sem baseline com ajuste consumo × tempo continua `%`).
 - [ ] Desmarcar **Mostrar MÉD**: a faixa de apoio fica com `VOLTA` e `ÚLT`.
 - [ ] A prévia da tela muda na hora em cada uma das quatro opções.
+
+**Provas com paradas (v3.1, V31-13)**: numa prova com pelo menos 2 paradas (pode ser contra a IA, com tanque pequeno ou prova longa).
+- [ ] Depois de uma volta em que a prova não fecha sem parar, a P1 passa para o modo com paradas: bloco azul ou vermelho (nunca `PIT`), `[BOX] em N.N` na última linha.
+- [ ] (a) Dá para ler `BOX em` e a cor do chip a cada volta **sem segundo olhar**; o chip fica âmbar com 3 voltas e vermelho (`BOX esta volta`) na volta do box.
+- [ ] (b) Use `+1 v` pelo **botão do volante** pelo menos uma vez (ligue o botão em Configurações › Botões › Aprender botão): `box em` sobe 1 volta e o alvo baixa. Um `+1` que não fecha mostra `MÁX`.
+- [ ] `−1` e "voltar ao automático" pelo volante ou pelo teclado (Ctrl+Shift+↓, Ctrl+Shift+0).
+- [ ] (c) No box, com você no carro, a P2 aparece sozinha e **sem esmaecer**: confira se `PARADAS` e `PRÓX` batem com o que foi abastecido.
+- [ ] Ao sair do pit road a P1 volta (sob amarela, a P2 fica até a verde). Sob amarela na pista a P2 aparece; na verde, a P1.
+- [ ] Ctrl+Shift+P alterna as páginas a qualquer momento; a troca manual vale até o próximo gatilho automático.
+- [ ] Depois do reabastecimento, a volta de box nova aparece no primeiro cruzamento da linha (não fica a do stint anterior).
+- [ ] Troca de piloto (prova de equipe): fora do carro o overlay fica inativo e não troca de página; de volta ao carro, a volta de box é recalculada.
+- [ ] Os símbolos `↓ ✓ ✗` aparecem certos (não como quadradinhos).
+
+**Atualização da v3**
+- [ ] Depois de trocar a v3 pela v3.1, posição, escala, opacidades e atalhos continuam os mesmos (o `settings.json` é migrado sozinho para o esquema 3, com cópia em `settings.json.bak`).
 
 **Atualização da v2.1**
 - [ ] Depois de trocar a v2.1 pela v3, posição, escala, opacidades e atalhos continuam os mesmos (o `settings.json` é migrado sozinho; o log tem "settings.json migrated from schema 1 to 2").
