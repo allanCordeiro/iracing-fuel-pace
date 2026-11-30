@@ -73,8 +73,10 @@ public static class FuelStrategyEngine
         if (raw != SignalState.NoTarget && !double.IsNaN(target))
         {
             s.TargetL = target;
-            // Ruling R10: "~" means the target rests on the frozen leader pace, i.e. the auto timed-race projection only.
-            s.TargetIsEstimate = input.Caution && input.Race == RaceKind.Time && cfg.Mode == LapsMode.Auto && !input.LeaderFinished;
+            // Ruling R10: "~" means the target rests on the frozen leader pace, i.e. the auto timed-race projection only
+            // (PRD v3.1: not the stops planner's Lr_stint, a display flag, no formula).
+            s.TargetIsEstimate = input.Caution && input.Race == RaceKind.Time && cfg.Mode == LapsMode.Auto && !input.LeaderFinished
+                && double.IsNaN(input.LapsRemainingOverride);
         }
 
         var displayed = hysteresis.Apply(raw, input.SessionTime);

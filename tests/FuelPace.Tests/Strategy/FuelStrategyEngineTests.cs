@@ -398,6 +398,17 @@ public class FuelStrategyEngineTests
         Assert.False(checkered.TargetIsEstimate);
     }
 
+    [Fact] // PRD v3.1: in stops mode the target rests on Lr_stint (the box lap), not on the frozen leader pace: no "~"
+    public void Caution_with_the_stops_planner_override_is_not_estimate()
+    {
+        var t = Input.TimeRace();
+        t.Caution = true;
+        t.LapsRemainingOverride = 6.5;
+        var s = Run(t);
+        Assert.Equal(17.5 / 6.5, s.TargetL, 9);
+        Assert.False(s.TargetIsEstimate);
+    }
+
     [Fact]
     public void Mean_falls_back_to_baseline_italic()
     {
