@@ -88,8 +88,7 @@ public sealed class AgentHostCommandTests
         // Page 1 by hand on pit road: the inactive panel, which auto-hide hides after 3 s as in v3.
         rig.Hotkeys.Press(AgentHost.HotkeyTogglePage);
         WaitPage(rig, OverlayPage.Stint, "page 1 by hand");
-        rig.Ui.Drain();
-        Assert.False(rig.Surface.Visible);
+        rig.WaitUntil(() => !rig.Surface.Visible, "auto-hide of the inactive page 1", pump: Tick);
         rig.Hotkeys.Press(AgentHost.HotkeyTogglePage);
         WaitPage(rig, OverlayPage.Race, "page 2 by hand");
         rig.Ui.Drain();
@@ -115,7 +114,10 @@ public sealed class AgentHostCommandTests
         RunTo(rig, src, 700, pit: true, caution: false); // the teammate's car on pit road for 5 s, out of the car for 6.7 s
         Assert.False(rig.Host.LastRendered.Stops.InCar);
         Assert.Equal(OverlayPage.Stint, rig.Host.LastRenderedPage); // the inactive page 1, as in v3
-        Assert.False(rig.Surface.Visible);                          // which auto-hide hides
+        // which auto-hide hides 3 s (host clock) after the first inactive render; that render runs on the UI thread when it
+        // gets to it, so the clock is pumped rather than assuming it ran before frame 400 (Windows CI)
+        rig.WaitUntil(() => !rig.Surface.Visible, "auto-hide of the inactive page 1", pump: Tick);
+        Assert.Equal(OverlayPage.Stint, rig.Host.LastRenderedPage);
 
         RunTo(rig, src, 1100, pit: false, caution: false); // back in the car
         Assert.True(rig.Host.LastRendered.Stops.InCar);

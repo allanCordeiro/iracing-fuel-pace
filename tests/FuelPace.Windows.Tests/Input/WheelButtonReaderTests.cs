@@ -257,21 +257,28 @@ public sealed class WheelButtonReaderTests
         b.Plug(box);
         r.SetBoundDevices([WheelId, BoxId]);
         r.DevicesChanged();
-        Steps(r, 2 * WheelButtonReader.FallbackSteps); // warm up, a rescan included
+        Steps(r, 2 * WheelButtonReader.FallbackSteps); // a rescan included
+        int steps = 10 * WheelButtonReader.FallbackSteps;
+        Loop(r, wheel, box, steps); // warm up the same path, presses and their handler included (first calls jit)
 
-        int steps = 10 * WheelButtonReader.FallbackSteps, enumerations = b.Enumerations;
+        int enumerations = b.Enumerations, presses = p.All.Count;
         long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < steps; i++)
-        {
-            wheel.Buttons[i % 7] = (i & 1) == 0; // presses and releases all along
-            box.Buttons[100] = (i & 2) == 0;
-            if (i % 1000 == 0) r.DevicesChanged(); // a device-change rescan now and then (fake backend: allocation-free)
-            r.Step();
-        }
+        Loop(r, wheel, box, steps);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal(0, allocated);
         Assert.Equal(6, b.Enumerations - enumerations); // the device-change rescans, and no other
-        Assert.True(p.All.Count > steps / 2);
+        Assert.True(p.All.Count - presses > steps / 2);
+
+        static void Loop(WheelButtonReader r, FakeDevice wheel, FakeDevice box, int steps)
+        {
+            for (int i = 0; i < steps; i++)
+            {
+                wheel.Buttons[i % 7] = (i & 1) == 0; // presses and releases all along
+                box.Buttons[100] = (i & 2) == 0;
+                if (i % 1000 == 0) r.DevicesChanged(); // a device-change rescan now and then (fake backend: allocation-free)
+                r.Step();
+            }
+        }
     }
 
     [Fact] // DP6: its own thread, started and stopped; at most 60 Hz
