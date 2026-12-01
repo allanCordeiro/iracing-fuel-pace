@@ -20,7 +20,7 @@ public static class RaceViewBuilder
             Headline = RaceHeadline.None,
             Stops = -1, StopsExact = float.NaN, NeedL = -1, SpareL = float.NaN,
             MinusOneTarget = float.NaN, GainS = -1, CostS = -1,
-            WindowOpensIn = -1, WindowClosesIn = -1, Next = NextFill.None, NextLiters = -1,
+            WindowOpensIn = -1, WindowClosesIn = -1, Next = NextFill.None, NextLiters = -1, PitLossS = -1,
             Stint0 = float.NaN, Stint1 = float.NaN, Stint2 = float.NaN, Stint3 = float.NaN,
         };
 
@@ -37,6 +37,9 @@ public static class RaceViewBuilder
         if (v.StintCount > 1) v.Stint1 = F(R2(h.S1));
         if (v.StintCount > 2) v.Stint2 = F(R2(h.S2));
         if (v.StintCount > 3) v.Stint3 = F(R2(h.S3));
+
+        // the learned pit loss is a profile fact: it does not need the tank either
+        if (o.PitLossS > 0 && Seconds(o.PitLossS) > 0) v.PitLossS = Seconds(o.PitLossS);
 
         if (!o.Available) return v;
 

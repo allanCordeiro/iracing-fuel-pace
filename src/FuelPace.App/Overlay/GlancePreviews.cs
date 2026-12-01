@@ -117,7 +117,7 @@ public static class GlancePreviews
                 Outlook = new RaceOutlook
                 {
                     LapsToFlag = 300, NeedL = 651.5, StopsExact = 6.548, SpareL = N, MinusOneTargetL = 2.188, MinusOnePct = 7.68,
-                    GainS = N, CostS = N, NextLiters = N, Stops = 7, WindowOpensIn = 7, WindowClosesIn = 25,
+                    GainS = N, CostS = N, NextLiters = N, PitLossS = 35, Stops = 7, WindowOpensIn = 7, WindowClosesIn = 25,
                     MinusOneFeasible = false, WindowOpen = false, Available = true, Next = NextFill.Full,
                     Stints = new StintHistory { S0 = 2.37f, S1 = 2.41f, S2 = 2.39f, S3 = float.NaN, Count = 3, LastIsCurrent = true },
                 },

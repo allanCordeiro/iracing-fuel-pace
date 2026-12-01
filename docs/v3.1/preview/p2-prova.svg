@@ -22,5 +22,7 @@
 <text x="53.44" y="95.6" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="12" font-weight="400" fill="#D5DAE0">2.37 · 2.41 · 2.39*</text>
 <rect x="274" y="109" width="26" height="18" rx="5" fill="#0A0C10" fill-opacity="0.6"/>
 <text x="281" y="121" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="600" fill="#F2F4F7">P2</text>
+<rect x="0" y="109" width="86" height="18" rx="5" fill="#0A0C10" fill-opacity="0.6"/>
+<text x="7" y="121" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="400" fill="#A9B2BD">PARADA +35 s</text>
 </g>
 </svg>

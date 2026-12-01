@@ -6,7 +6,7 @@ namespace FuelPace.App.Overlay;
 /// <summary>
 /// PRD v3.1 §6: lays page 2 (Prova) out as a <see cref="DrawList"/> from a <see cref="RaceView"/>: the same ~300 px panel,
 /// fonts, palette and opacity as page 1 (<see cref="GlanceTheme"/>), four lines (L1 PARADAS, L2 −1 PARADA, L3 JANELA and
-/// PRÓX, L4 STINTS) and the P2 pill under the panel. Zero allocation once warmed up.
+/// PRÓX, L4 STINTS), the P2 pill under the panel and, at the left of that row, the learned pit loss. Zero allocation once warmed up.
 /// </summary>
 /// <remarks>
 /// Sizes (1x px): L1 the stop count at 21 and the rest at 12, L2 15, L3 13, L4 12. L2 goes away when there is no stop to
@@ -99,6 +99,7 @@ public static class RaceLayout
             float edge = Pill("P2", pw, py);
             if ((v.Pills & StatusPills.Window) != 0) edge = Pill("JANELA", edge, py);
             if ((v.Pills & StatusPills.PitCaution) != 0) edge = Pill("PIT? AMARELA", edge, py);
+            if (v.PitLossS > 0) PitLossTag(v.PitLossS, edge, py);
             float pillH = PillH * k;
             _d.Size = new SizeF(pw, py + pillH);
         }
@@ -111,6 +112,21 @@ public static class RaceLayout
             _d.FillRoundedRect(new RectF(px, py, pillW, pillH), PillRadius * k, GlanceTheme.Panel(_o.BackgroundOpacity));
             T(text, FontRole.Value, 600, PillFont, 0, GlanceTheme.Text, px + PillPadH * k, py + PillPadV * k + Asc(FontRole.Value, PillFont));
             return px - PillGap * k;
+        }
+
+        /// <summary>The learned pit loss as a quiet tag at the left of the pill row: grey, regular weight, the pill's
+        /// background; drawn only when it ends clear of the status pills.</summary>
+        readonly void PitLossTag(short seconds, float edge, float py)
+        {
+            float k = _k;
+            Span<char> buf = stackalloc char[16];
+            int n = Cat(buf, 0, "PARADA +");
+            n += Count(seconds, buf[n..]);
+            n = Cat(buf, n, " s");
+            float tw = W(buf[..n], FontRole.Value, 400, PillFont, 0), w = 2 * PillPadH * k + tw;
+            if (w > edge) return;
+            _d.FillRoundedRect(new RectF(0, py, w, PillH * k), PillRadius * k, GlanceTheme.Panel(_o.BackgroundOpacity));
+            T(buf[..n], FontRole.Value, 400, PillFont, 0, GlanceTheme.Label, PillPadH * k, py + PillPadV * k + Asc(FontRole.Value, PillFont));
         }
 
         // ---- L1 · PARADAS ----

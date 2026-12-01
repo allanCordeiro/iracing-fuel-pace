@@ -179,6 +179,11 @@ Na v3.1, essa linha é informativa. Se o piloto decidir tentar, ele usa o `+1 v`
 - `STINTS` com o `L/v` médio das voltas válidas dos últimos 4 stints desta prova, da esquerda para a direita, e o atual marcado com `*`.
 - Mantido em memória durante a sessão. Não é persistido. *(decisão do Claude)*
 
+### 6.4b Perda no pit *(pedido do Allan, 2026-12-01)*
+- Etiqueta discreta `PARADA +{pitLoss} s` à esquerda da linha das pílulas, embaixo do painel: texto cinza (`#A9B2BD`), 10 px, peso normal, fundo do painel. Segundos inteiros.
+- Aparece sempre que o perfil tem `pitLossSec` aprendido (§9), em qualquer modo e mesmo com os outros números em `—`. Sem perfil aprendido, não aparece.
+- Nunca encosta nas pílulas de status (`P2`, `JANELA`, `PIT? AMARELA`) nem muda a altura da página.
+
 ### 6.5 Estados
 - Página 2 no modo corrida: L1 `SEM PARADA · sobra x L`, L3 e L4 continuam aparecendo, L2 some.
 - Sem baseline nem `MÉD`: os números ficam `—` e a página continua acessível.
@@ -224,7 +229,7 @@ Na v3.1, essa linha é informativa. Se o piloto decidir tentar, ele usa o `+1 v`
 - `settings.json` passa para `schemaVersion: 3`, com migração automática da v2 (mesmas regras da §9 da v3).
 - Os perfis (`profiles/*.json`) ganham campos **opcionais**, compatíveis com perfis antigos:
   - `pitEntryPct`: `LapDistPct` em que o `OnPitRoad` liga, aprendido na primeira parada. Deixa `Lr_stint` e a janela mais precisos.
-  - `pitLossSec`: média de `(in-lap + out-lap) − 2 × tempo médio de volta` nas paradas registradas. Alimenta o "vale a pena?" da §6.2.
+  - `pitLossSec`: média de `(in-lap + out-lap) − 2 × tempo médio de volta` nas paradas registradas. Alimenta o "vale a pena?" da §6.2 e a etiqueta `PARADA +x s` da §6.4b.
 - Isso **altera** a regra "perfis não mudam" da v3.
 
 ## 10. Arquitetura (altera a §8 da v3)

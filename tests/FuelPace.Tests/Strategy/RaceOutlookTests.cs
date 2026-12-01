@@ -105,6 +105,21 @@ public class RaceOutlookTests
         Assert.Equal(64.07, RaceOutlookCalculator.Compute(i).NextLiters, 9);
     }
 
+    [Fact] // the learned pit loss goes to page 2 as it is, with or without the rest of the outlook
+    public void Pit_loss_passes_through_whatever_else_is_known()
+    {
+        var i = Fixture(60, 300);
+        i.PitLossS = 34.6;
+        Assert.Equal(34.6, RaceOutlookCalculator.Compute(i).PitLossS, 9);
+
+        i.UsableTankL = double.NaN; // nothing else available
+        var o = RaceOutlookCalculator.Compute(i);
+        Assert.False(o.Available);
+        Assert.Equal(34.6, o.PitLossS, 9);
+
+        Assert.True(double.IsNaN(RaceOutlook.None.PitLossS));
+    }
+
     [Fact] // §6.2: "vale a pena?" needs the fuel-vs-time fit, the learned pit loss and a feasible −1 parada
     public void Gain_and_cost_need_fit_and_pit_loss()
     {

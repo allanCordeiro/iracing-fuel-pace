@@ -320,10 +320,38 @@ public sealed class RaceLayoutTests
         Assert.False(Has(Build(Many()), "PIT? AMARELA"));
     }
 
+    [Fact] // the learned pit loss: a quiet tag at the left of the pill row, grey text, never over the status pills
+    public void Pit_loss_is_a_quiet_tag_at_the_left_of_the_pill_row()
+    {
+        Assert.DoesNotContain(Texts(Build(Many())), t => t.Text.StartsWith("PARADA +", StringComparison.Ordinal));
+        var v = Many(); v.PitLossS = -1;
+        Assert.DoesNotContain(Texts(Build(v)), t => t.Text.StartsWith("PARADA +", StringComparison.Ordinal));
+
+        v.PitLossS = 35;
+        v.Pills = StatusPills.Window | StatusPills.PitCaution;
+        var d = Build(v);
+        var tag = Text(d, "PARADA +35 s");
+        var p2 = Text(d, "P2"); var amb = Text(d, "PIT? AMARELA");
+        Assert.Equal(p2.BaselineY, tag.BaselineY, 0.01);
+        Assert.Equal(Label, tag.Color);
+        Assert.Equal(400, tag.Weight);
+        Assert.Equal(10f, tag.SizePx);
+        Assert.Equal(PillBorderX, tag.X, 0.01); // the same inset as the text of a pill whose rect starts at 0
+        Assert.True(tag.X + Width("PARADA +35 s", tag) < amb.X);
+        Assert.True(d.Size.H <= Build(Many()).Size.H + 0.01f); // no extra height
+
+        v.PitLossS = 999; // the widest
+        d = Build(v);
+        var wide = Text(d, "PARADA +999 s");
+        Assert.True(wide.X + Width("PARADA +999 s", wide) < Text(d, "PIT? AMARELA").X);
+    }
+
+    const float PillBorderX = 7;
+
     [Fact]
     public void Build_allocates_nothing_after_warmup()
     {
-        var many = Many(); many.IsEstimate = true; many.MinusOneFeasible = true; many.GainS = 30; many.CostS = 12; many.Pills = StatusPills.Window | StatusPills.PitCaution;
+        var many = Many(); many.IsEstimate = true; many.MinusOneFeasible = true; many.GainS = 30; many.CostS = 12; many.Pills = StatusPills.Window | StatusPills.PitCaution; many.PitLossS = 35;
         var splash = Splash();
         var none = RaceViewBuilder.Build(new OverlayState { Stops = StopsState.None });
         var nostop = Many(); nostop.Headline = RaceHeadline.NoStop; nostop.Stops = 0; nostop.SpareL = 3.5f; nostop.ShowMinusOne = false;

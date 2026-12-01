@@ -46,6 +46,22 @@ public sealed class RaceViewBuilderTests
         Assert.Equal(NextFill.Full, v.Next);
     }
 
+    [Fact] // the learned pit loss, whole seconds, shown even without the rest of the outlook; unknown → -1
+    public void Pit_loss_is_whole_seconds_and_needs_nothing_else()
+    {
+        var o = Many(); o.PitLossS = 34.5;
+        Assert.Equal((short)35, RaceViewBuilder.Build(WithOutlook(o)).PitLossS);
+
+        var none = RaceOutlook.None; none.PitLossS = 61.2;
+        Assert.Equal((short)61, RaceViewBuilder.Build(WithOutlook(none)).PitLossS);
+
+        o.PitLossS = N;
+        Assert.Equal((short)-1, RaceViewBuilder.Build(WithOutlook(o)).PitLossS);
+        o.PitLossS = 0.2; // rounds to 0: nothing worth showing
+        Assert.Equal((short)-1, RaceViewBuilder.Build(WithOutlook(o)).PitLossS);
+        Assert.Equal((short)-1, RaceViewBuilder.Build(new OverlayState { Stops = StopsState.None }).PitLossS);
+    }
+
     [Fact]
     public void V31_4_final_splash()
     {

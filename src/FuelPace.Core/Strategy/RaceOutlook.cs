@@ -21,6 +21,7 @@ public static class RaceOutlookCalculator
         var o = RaceOutlook.None;
         o.Stints = i.Stints;
         o.IsEstimate = i.IsEstimate;
+        o.PitLossS = i.PitLossS; // a profile fact: shown even when nothing else is known
         double u = i.UsableTankL, lr = i.LapsToFlag, mean = i.MeanL;
         // Review Focus 4 and §6.5: without U, Lr or MÉD every number is "—" (and nothing divides by zero).
         if (!(u > 0) || !(lr > 0) || !(mean > 0) || double.IsNaN(i.FuelL)) return o;

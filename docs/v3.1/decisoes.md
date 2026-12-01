@@ -169,3 +169,7 @@ Respostas às perguntas e aos pontos de revisão; também registradas no PRD (`d
 - P2 no pit road sem esmaecer nem esconder (DP4) → só vale com `Stops.Outlook.Available`; em treino e no resfriamento pós-corrida (sem Lr) o host volta à P1 inativa, que o auto-hide esconde como na v3 → antes a P2 de "—" ficava na tela para sempre.
 - Pílula `PIT? AMARELA` → uma bandeira amarela troca para a P2 e o `RaceLayout` só desenhava `P2` → a P2 também desenha `JANELA` e `PIT? AMARELA` à esquerda de `P2` (`RaceView.Pills`, as mesmas pílulas de Stops da P1, só no modo com paradas, mesmo estilo); sem alocação.
 - Atalho de alternar página no modo de edição → a P1 é o que se posiciona e a página escondida virava sem ninguém ver → `TogglePage` é ignorado com `_editMode`.
+
+## Depois da revisão final
+
+- Perda no pit na P2 (pedido do Allan, 2026-12-01: "não precisa ser grande nem destacado") → etiqueta `PARADA +35 s` à esquerda da linha das pílulas, cinza, 10 px, peso normal → as quatro linhas não têm espaço (com 4 stints a L4 já ocupa a largura) e a linha das pílulas tem a esquerda livre; `PARADA` e não `PIT` para não confundir com a pílula `PIT? AMARELA`. Mostra a perda do perfil mesmo sem o resto do outlook (é um dado do carro/pista, não da prova); `RaceOutlook.PitLossS` só repassa o valor. Prévia `p2-prova.svg` com `+35 s`.

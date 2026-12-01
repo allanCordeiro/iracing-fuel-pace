@@ -30,6 +30,9 @@ public struct RaceOutlook
     /// of MÉD, the "vale a pena?" gain (pit loss, s) and cost (s), and the liters of the final splash.</summary>
     public double LapsToFlag, NeedL, StopsExact, SpareL, MinusOneTargetL, MinusOnePct, GainS, CostS, NextLiters;
 
+    /// <summary>The profile's learned pit loss (s, §9), passed through for page 2 whatever else is known; NaN = not learned.</summary>
+    public double PitLossS;
+
     /// <summary>P (minimum stops) and the pit window in laps from now (§6.3). -1 = unknown.</summary>
     public int Stops, WindowOpensIn, WindowClosesIn;
 
@@ -45,6 +48,7 @@ public struct RaceOutlook
     {
         LapsToFlag = double.NaN, NeedL = double.NaN, StopsExact = double.NaN, SpareL = double.NaN, MinusOneTargetL = double.NaN,
         MinusOnePct = double.NaN, GainS = double.NaN, CostS = double.NaN, NextLiters = double.NaN,
+        PitLossS = double.NaN,
         Stops = -1, WindowOpensIn = -1, WindowClosesIn = -1,
         Next = NextFill.None, Stints = StintHistory.None,
     };
