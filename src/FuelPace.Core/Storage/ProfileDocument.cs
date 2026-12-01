@@ -27,6 +27,19 @@ public sealed class ProfileDocument
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? PitLossSec { get; set; }
 
+    /// <summary>2026-12-01: the part of the pit loss spent outside the stall (lane, braking, the stall approach), mean over
+    /// the stops, s; null = not learned.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? PitLaneLossSec { get; set; }
+
+    /// <summary>2026-12-01: the time stopped in the stall while not fuelling (tyres, the stop itself), mean, s.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? PitServiceSec { get; set; }
+
+    /// <summary>2026-12-01: liters per second while the tank fills in the stall (the car's refuel rate).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? RefuelRateLps { get; set; }
+
     public static ProfileDocument CreateFor(SessionInfo info) => new()
     {
         Car = new CarInfo(info.CarPath, info.CarScreenName, info.TankCapacityL, info.FuelKgPerL),

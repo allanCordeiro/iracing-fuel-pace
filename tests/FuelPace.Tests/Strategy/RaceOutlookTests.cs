@@ -10,8 +10,67 @@ public class RaceOutlookTests
     {
         FuelL = fuelL, ReserveL = 0.5, UsableTankL = 99.5, LapsToFlag = lapsToFlag, MeanL = 2.37, LapDistPct = 0,
         FeasibleMinL = 2.23, FuelVsTimeB = double.NaN, PitLossS = double.NaN, SplashMarginLaps = 1,
-        FreeTankAtBoxL = double.NaN, Stints = StintHistory.None,
+        FreeTankAtBoxL = double.NaN, PitLaneLossS = double.NaN, PitServiceS = double.NaN, RefuelLps = double.NaN,
+        Stints = StintHistory.None,
     };
+
+    /// <summary>The learned split: lane 13 s, service 5 s, 2.5 L/s.</summary>
+    static OutlookInput Learned(OutlookInput i)
+    {
+        i.PitLaneLossS = 13; i.PitServiceS = 5; i.RefuelLps = 2.5;
+        return i;
+    }
+
+    [Fact] // 2026-12-01: a full fill takes the room in the tank at the box lap: box = service + L / rate, stop = lane + box
+    public void Next_stop_full_fill_is_lane_plus_service_plus_the_free_tank_over_the_rate()
+    {
+        var i = Learned(Fixture(60, 300));
+        i.FreeTankAtBoxL = 80;
+        var o = RaceOutlookCalculator.Compute(i);
+        Assert.Equal(NextFill.Full, o.Next);
+        Assert.Equal(5 + 80 / 2.5, o.NextBoxS, 9);
+        Assert.Equal(13 + 5 + 80 / 2.5, o.NextStopS, 9);
+    }
+
+    [Fact] // the final splash: its own liters
+    public void Next_stop_splash_uses_the_splash_liters()
+    {
+        var i = Learned(Fixture(81, 60));
+        i.FreeTankAtBoxL = 80;
+        var o = RaceOutlookCalculator.Compute(i);
+        Assert.Equal(NextFill.Liters, o.Next);
+        Assert.Equal(5 + 64.07 / 2.5, o.NextBoxS, 9);
+        Assert.Equal(13 + 5 + 64.07 / 2.5, o.NextStopS, 9);
+    }
+
+    [Fact] // any piece missing (or no stop at all) → no prediction
+    public void Next_stop_needs_every_piece()
+    {
+        var full = Learned(Fixture(60, 300)); // FreeTankAtBoxL unknown: a full fill has no liters
+        Assert.True(double.IsNaN(RaceOutlookCalculator.Compute(full).NextStopS));
+        var noRate = Learned(Fixture(81, 60)); noRate.FreeTankAtBoxL = 80; noRate.RefuelLps = double.NaN;
+        var noLane = Learned(Fixture(81, 60)); noLane.FreeTankAtBoxL = 80; noLane.PitLaneLossS = double.NaN;
+        var noService = Learned(Fixture(81, 60)); noService.FreeTankAtBoxL = 80; noService.PitServiceS = double.NaN;
+        var zeroRate = Learned(Fixture(81, 60)); zeroRate.FreeTankAtBoxL = 80; zeroRate.RefuelLps = 0;
+        var noStop = Learned(Fixture(98, 20)); noStop.FreeTankAtBoxL = 80;
+        foreach (var i in new[] { noRate, noLane, noService, zeroRate, noStop })
+        {
+            var o = RaceOutlookCalculator.Compute(i);
+            Assert.True(double.IsNaN(o.NextStopS) && double.IsNaN(o.NextBoxS));
+        }
+        Assert.True(double.IsNaN(RaceOutlook.None.NextStopS) && double.IsNaN(RaceOutlook.None.NextBoxS));
+    }
+
+    [Fact] // skipping a stop saves the lane and the service; the fuel is added anyway in the other stops
+    public void Gain_is_lane_plus_service_once_the_split_is_learned()
+    {
+        var i = Learned(Fixture(98, 42.5));
+        i.FuelVsTimeB = -11.4;
+        i.PitLossS = 62;
+        var o = RaceOutlookCalculator.Compute(i);
+        Assert.True(o.MinusOneFeasible);
+        Assert.Equal(13 + 5, o.GainS, 9);
+    }
 
     [Fact]
     public void V31_3_many_stops()

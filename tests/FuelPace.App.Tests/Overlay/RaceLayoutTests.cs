@@ -348,10 +348,37 @@ public sealed class RaceLayoutTests
 
     const float PillBorderX = 7;
 
+    [Fact] // the prediction replaces the measured loss: "PARADA ~+52 s · box 32 s", shortened next to both status pills
+    public void Next_stop_prediction_takes_the_tag_and_shortens_when_crowded()
+    {
+        var v = Many(); v.PitLossS = 35; v.NextStopS = 52; v.NextBoxS = 32;
+        var d = Build(v);
+        var tag = Text(d, "PARADA ~+52 s · box 32 s");
+        Assert.Equal(Label, tag.Color);
+        Assert.Equal(PillBorderX, tag.X, 0.01);
+        Assert.DoesNotContain(Texts(d), t => t.Text == "PARADA +35 s");
+
+        v.Pills = StatusPills.Window;
+        d = Build(v);
+        Assert.True(Text(d, "PARADA ~+52 s · box 32 s").X + Width("PARADA ~+52 s · box 32 s", Text(d, "PARADA ~+52 s · box 32 s"))
+            < Texts(d).Last(x => x.Text == "JANELA").Cmd.X);
+
+        v.Pills = StatusPills.Window | StatusPills.PitCaution; // no room for the box part
+        d = Build(v);
+        var shortTag = Text(d, "PARADA ~+52 s");
+        Assert.True(shortTag.X + Width("PARADA ~+52 s", shortTag) < Text(d, "PIT? AMARELA").X);
+        Assert.DoesNotContain(Texts(d), t => t.Text.Contains("box", StringComparison.Ordinal));
+
+        v.NextStopS = 999; v.NextBoxS = 999; // the widest still clears both pills
+        d = Build(v);
+        var wide = Text(d, "PARADA ~+999 s");
+        Assert.True(wide.X + Width("PARADA ~+999 s", wide) < Text(d, "PIT? AMARELA").X);
+    }
+
     [Fact]
     public void Build_allocates_nothing_after_warmup()
     {
-        var many = Many(); many.IsEstimate = true; many.MinusOneFeasible = true; many.GainS = 30; many.CostS = 12; many.Pills = StatusPills.Window | StatusPills.PitCaution; many.PitLossS = 35;
+        var many = Many(); many.IsEstimate = true; many.MinusOneFeasible = true; many.GainS = 30; many.CostS = 12; many.Pills = StatusPills.Window | StatusPills.PitCaution; many.PitLossS = 35; many.NextStopS = 52; many.NextBoxS = 32;
         var splash = Splash();
         var none = RaceViewBuilder.Build(new OverlayState { Stops = StopsState.None });
         var nostop = Many(); nostop.Headline = RaceHeadline.NoStop; nostop.Stops = 0; nostop.SpareL = 3.5f; nostop.ShowMinusOne = false;

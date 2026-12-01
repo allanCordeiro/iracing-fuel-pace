@@ -37,6 +37,9 @@ public class PitLearningPipelineTests : IDisposable
         Assert.True(io.WaitIdle(TimeSpan.FromSeconds(10)));
         Assert.Equal(0.97, p.CurrentProfile!.PitEntryPct!.Value, 5);
         Assert.Equal(28, p.CurrentProfile.PitLossSec!.Value, 3);
+        // 2026-12-01: the refuel rate and the lane / service split (lane + service = loss − time fuelling)
+        Assert.Equal(2.5, p.CurrentProfile.RefuelRateLps!.Value, 3);
+        Assert.Equal(28 - 12, p.CurrentProfile.PitLaneLossSec!.Value + p.CurrentProfile.PitServiceSec!.Value, 3);
         Assert.NotNull(p.CurrentProfile.Baseline); // the baseline survived
 
         var onDisk = store.Load(info.CarPath, info.TrackName)!;
@@ -67,17 +70,19 @@ public class PitLearningPipelineTests : IDisposable
         Assert.Equal(0.97, p.CurrentProfile!.PitEntryPct!.Value, 5);
     }
 
-    /// <summary>The in-lap ends on pit road 20 s slower than <paramref name="mean"/>; the out-lap is 8 s slower.</summary>
+    /// <summary>The in-lap ends on pit road 20 s slower than <paramref name="mean"/>; the out-lap is 8 s slower. In the
+    /// stall the tank takes 30 L in 12 s.</summary>
     static void DriveOneStop(TelemetryPipeline p, double mean)
     {
         double t = 1000;
         int lap = 8;
+        float fuel = 60;
         void Tick(float pct, bool pit = false, bool stall = false, bool cross = false)
         {
             if (cross) lap++;
             var f = new TelemetryFrame
             {
-                SessionTime = t, SessionState = 4, FuelLevel = 60, LapDistPct = pct, Lap = lap + 1, LapCompleted = lap,
+                SessionTime = t, SessionState = 4, FuelLevel = fuel, LapDistPct = pct, Lap = lap + 1, LapCompleted = lap,
                 IsOnTrack = true, OnPitRoad = pit, PlayerCarInPitStall = stall,
             };
             p.Tick(in f);
@@ -94,6 +99,7 @@ public class PitLearningPipelineTests : IDisposable
         Run(0.0f, 0.95f, mean * 0.95);
         t += 0.1; Tick(0.97f, pit: true);                      // OnPitRoad turns on
         t += 5; Tick(0.99f, pit: true, stall: true);
+        for (int i = 0; i < 12; i++) { t += 1; fuel += 2.5f; Tick(0.99f, pit: true, stall: true); } // 30 L in 12 s
         t = lapStart + mean + 20; Tick(0.01f, pit: true, cross: true); // the in-lap ends on pit road (20 s slower)
         t += 1; Tick(0.04f, pit: false);                       // pit exit
         Run(0.04f, 0.99f, mean * 0.9);

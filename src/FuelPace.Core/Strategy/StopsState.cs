@@ -33,6 +33,10 @@ public struct RaceOutlook
     /// <summary>The profile's learned pit loss (s, §9), passed through for page 2 whatever else is known; NaN = not learned.</summary>
     public double PitLossS;
 
+    /// <summary>2026-12-01: the next stop predicted from the learned split: the whole stop over two green laps and the
+    /// time stopped in the stall (s). NaN = some piece not learned, or no stop ahead.</summary>
+    public double NextStopS, NextBoxS;
+
     /// <summary>P (minimum stops) and the pit window in laps from now (§6.3). -1 = unknown.</summary>
     public int Stops, WindowOpensIn, WindowClosesIn;
 
@@ -48,7 +52,7 @@ public struct RaceOutlook
     {
         LapsToFlag = double.NaN, NeedL = double.NaN, StopsExact = double.NaN, SpareL = double.NaN, MinusOneTargetL = double.NaN,
         MinusOnePct = double.NaN, GainS = double.NaN, CostS = double.NaN, NextLiters = double.NaN,
-        PitLossS = double.NaN,
+        PitLossS = double.NaN, NextStopS = double.NaN, NextBoxS = double.NaN,
         Stops = -1, WindowOpensIn = -1, WindowClosesIn = -1,
         Next = NextFill.None, Stints = StintHistory.None,
     };

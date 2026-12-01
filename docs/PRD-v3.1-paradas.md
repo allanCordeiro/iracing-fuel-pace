@@ -179,10 +179,15 @@ Na v3.1, essa linha é informativa. Se o piloto decidir tentar, ele usa o `+1 v`
 - `STINTS` com o `L/v` médio das voltas válidas dos últimos 4 stints desta prova, da esquerda para a direita, e o atual marcado com `*`.
 - Mantido em memória durante a sessão. Não é persistido. *(decisão do Claude)*
 
-### 6.4b Perda no pit *(pedido do Allan, 2026-12-01)*
-- Etiqueta discreta `PARADA +{pitLoss} s` à esquerda da linha das pílulas, embaixo do painel: texto cinza (`#A9B2BD`), 10 px, peso normal, fundo do painel. Segundos inteiros.
-- Aparece sempre que o perfil tem `pitLossSec` aprendido (§9), em qualquer modo e mesmo com os outros números em `—`. Sem perfil aprendido, não aparece.
-- Nunca encosta nas pílulas de status (`P2`, `JANELA`, `PIT? AMARELA`) nem muda a altura da página.
+### 6.4b Tempo da parada *(pedido do Allan, 2026-12-01)*
+- Etiqueta discreta à esquerda da linha das pílulas, embaixo do painel: texto cinza (`#A9B2BD`), 10 px, peso normal, fundo do painel. Segundos inteiros.
+- **Previsão da próxima parada** (quando o perfil tem `pitLaneLossSec`, `pitServiceSec` e `refuelRateLps`, §9, e há uma próxima parada): `PARADA ~+{total} s · box {box} s`, com
+  - `box = pitServiceSec + litros / refuelRateLps`, e `litros` = o `PRÓX` (splash) ou, com `PRÓX: CHEIO`, o espaço livre no tanque estimado na volta `X`;
+  - `total = pitLaneLossSec + box`: o que a parada custa a mais que duas voltas normais.
+  - Sem espaço ao lado das pílulas, perde o `· box {box} s`.
+- **Senão**, a perda medida: `PARADA +{pitLoss} s` (sempre que o perfil tem `pitLossSec`, em qualquer modo e mesmo com os outros números em `—`).
+- Sem nada aprendido, não aparece. Nunca encosta nas pílulas de status (`P2`, `JANELA`, `PIT? AMARELA`) nem muda a altura da página.
+- O "vale a pena?" da §6.2 passa a usar `ganha = pitLaneLossSec + pitServiceSec` quando conhecidos: tirar uma parada economiza o pit lane e o serviço, mas o combustível entra do mesmo jeito nas outras.
 
 ### 6.5 Estados
 - Página 2 no modo corrida: L1 `SEM PARADA · sobra x L`, L3 e L4 continuam aparecendo, L2 some.
@@ -230,6 +235,10 @@ Na v3.1, essa linha é informativa. Se o piloto decidir tentar, ele usa o `+1 v`
 - Os perfis (`profiles/*.json`) ganham campos **opcionais**, compatíveis com perfis antigos:
   - `pitEntryPct`: `LapDistPct` em que o `OnPitRoad` liga, aprendido na primeira parada. Deixa `Lr_stint` e a janela mais precisos.
   - `pitLossSec`: média de `(in-lap + out-lap) − 2 × tempo médio de volta` nas paradas registradas. Alimenta o "vale a pena?" da §6.2 e a etiqueta `PARADA +x s` da §6.4b.
+  - `pitLaneLossSec`: média por parada de `pitLoss − tempo no box` (pit lane, frenagem, entrada e saída do box).
+  - `pitServiceSec`: média por parada de `tempo no box − tempo abastecendo` (pneus, a parada em si).
+  - `refuelRateLps`: litros adicionados ÷ tempo abastecendo, somando todos os abastecimentos vistos no box com o piloto no carro (inclusive de paradas cuja perda foi descartada). Uma troca de piloto não conta: o tanque que o novo piloto vê não é abastecimento.
+  - Como `pitLossSec` e `pitEntryPct`, cada sessão regrava os valores com as médias dela.
 - Isso **altera** a regra "perfis não mudam" da v3.
 
 ## 10. Arquitetura (altera a §8 da v3)

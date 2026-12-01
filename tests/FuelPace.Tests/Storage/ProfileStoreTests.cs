@@ -1,3 +1,4 @@
+using FuelPace.Core.Race;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FuelPace.Core.Baselines;
@@ -481,12 +482,31 @@ public class ProfileStoreTests : IDisposable
 
     const string SampleKey = "ligierjsp320__zolder alt";
 
+    static LearnedPit P(double? entry, double? loss) => new() { EntryPct = entry, LossSec = loss };
+
+    [Fact] // 2026-12-01: the lane / service split and the refuel rate are stored too, a null leaving the stored one
+    public void UpdateLearned_stores_the_split_and_the_refuel_rate()
+    {
+        var store = new ProfileStore(_root);
+        var info = new SessionInfo(0, "ligierjsp320", "Ligier JS P320", "Ligier", "zolder alt", "Zolder", "Circuit Zolder", "Alternate", 4.011, 100.5, 0.75, 80, []);
+        store.UpdateLearned(info, new LearnedPit { LaneLossSec = 13, ServiceSec = 5, RefuelLps = 2.5 });
+        var doc = store.UpdateLearned(info, new LearnedPit { LossSec = 38 })!;
+        Assert.Equal(13.0, doc.PitLaneLossSec);
+        Assert.Equal(5.0, doc.PitServiceSec);
+        Assert.Equal(2.5, doc.RefuelRateLps);
+        Assert.Equal(38.0, doc.PitLossSec);
+        var json = File.ReadAllText(Directory.GetFiles(_root, "*.json", SearchOption.AllDirectories).Single());
+        Assert.Contains("\"pitLaneLossSec\"", json);
+        Assert.Contains("\"pitServiceSec\"", json);
+        Assert.Contains("\"refuelRateLps\"", json);
+    }
+
     [Fact]
     public void UpdateLearned_saves_the_values_and_keeps_captures_and_baseline()
     {
         var store = new ProfileStore(_root);
         store.Save(SampleDoc());
-        var saved = store.UpdateLearned(SampleKey, 0.97, 38.5);
+        var saved = store.UpdateLearned(SampleKey, P(0.97, 38.5));
         Assert.NotNull(saved);
         Assert.Equal(0.97, saved!.PitEntryPct);
         Assert.Equal(38.5, saved.PitLossSec);
@@ -506,11 +526,11 @@ public class ProfileStoreTests : IDisposable
     {
         var store = new ProfileStore(_root);
         store.Save(SampleDoc());
-        store.UpdateLearned(SampleKey, 0.97, null);
-        var second = store.UpdateLearned(SampleKey, null, 41);
+        store.UpdateLearned(SampleKey, P(0.97, null));
+        var second = store.UpdateLearned(SampleKey, P(null, 41));
         Assert.Equal(0.97, second!.PitEntryPct);
         Assert.Equal(41, second.PitLossSec);
-        store.UpdateLearned(SampleKey, null, null);
+        store.UpdateLearned(SampleKey, P(null, null));
         var back = store.Load("ligierjsp320", "zolder alt")!;
         Assert.Equal(0.97, back.PitEntryPct);
         Assert.Equal(41, back.PitLossSec);
@@ -521,7 +541,7 @@ public class ProfileStoreTests : IDisposable
     {
         var store = new ProfileStore(_root);
         store.Save(SampleDoc());
-        store.UpdateLearned(SampleKey, 0.5, 20);
+        store.UpdateLearned(SampleKey, P(0.5, 20));
         Assert.Equal(["ligierjsp320__zolder_alt.json"], Directory.GetFiles(Path.Combine(_root, "profiles")).Select(Path.GetFileName).ToArray());
     }
 
@@ -536,7 +556,7 @@ public class ProfileStoreTests : IDisposable
         var back = store.Load("ligierjsp320", "zolder alt")!;
         Assert.Null(back.PitEntryPct);
         Assert.Null(back.PitLossSec);
-        store.UpdateLearned(SampleKey, null, null);
+        store.UpdateLearned(SampleKey, P(null, null));
         Assert.DoesNotContain("pitEntryPct", File.ReadAllText(store.PathFor("ligierjsp320", "zolder alt")));
     }
 
@@ -545,7 +565,7 @@ public class ProfileStoreTests : IDisposable
     {
         var store = new ProfileStore(_root);
         store.Save(SampleDoc());
-        store.UpdateLearned(SampleKey, 0.97, 38.5);
+        store.UpdateLearned(SampleKey, P(0.97, 38.5));
         var json = JsonNode.Parse(File.ReadAllText(store.PathFor("ligierjsp320", "zolder alt")))!.AsObject();
         Assert.Equal(0.97, (double)json["pitEntryPct"]!);
         Assert.Equal(38.5, (double)json["pitLossSec"]!);
@@ -555,7 +575,7 @@ public class ProfileStoreTests : IDisposable
     public void UpdateLearned_without_a_profile_saves_nothing_and_returns_null()
     {
         var store = new ProfileStore(_root);
-        Assert.Null(store.UpdateLearned(SampleKey, 0.97, 38.5));
+        Assert.Null(store.UpdateLearned(SampleKey, P(0.97, 38.5)));
         Assert.False(Directory.Exists(Path.Combine(_root, "profiles")) && Directory.GetFiles(Path.Combine(_root, "profiles")).Length > 0);
     }
 
@@ -567,7 +587,7 @@ public class ProfileStoreTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         const string newer = "{\"schemaVersion\": 99, \"future\": true}";
         File.WriteAllText(path, newer);
-        Assert.Null(store.UpdateLearned(SampleKey, 0.97, 38.5));
+        Assert.Null(store.UpdateLearned(SampleKey, P(0.97, 38.5)));
         Assert.Equal(newer, File.ReadAllText(path));
     }
 
@@ -576,7 +596,7 @@ public class ProfileStoreTests : IDisposable
     {
         var store = new ProfileStore(_root);
         var info = new SessionInfo(0, "ligierjsp320", "Ligier JS P320", "Ligier", "zolder alt", "Zolder", "Circuit Zolder", "Alternate", 4.011, 100.5, 0.75, 80, []);
-        var saved = store.UpdateLearned(info, 0.97, 38.5);
+        var saved = store.UpdateLearned(info, P(0.97, 38.5));
         Assert.NotNull(saved);
         Assert.Equal(0.97, saved!.PitEntryPct);
         var back = store.Load("ligierjsp320", "zolder alt")!;
@@ -586,7 +606,7 @@ public class ProfileStoreTests : IDisposable
         Assert.Empty(back.Captures);
         // an existing profile is updated, not replaced
         store.Save(SampleDoc());
-        var upd = store.UpdateLearned(info, null, 40);
+        var upd = store.UpdateLearned(info, P(null, 40));
         Assert.Null(upd!.PitEntryPct); // the sample profile has none, and null leaves it as it is
         Assert.Equal(40, upd.PitLossSec);
         Assert.Single(store.Load("ligierjsp320", "zolder alt")!.Captures);

@@ -41,6 +41,10 @@ public record struct RaceView
     /// <summary>The learned pit loss in whole seconds ("PARADA +35 s" under the panel); ≤ 0 = not learned, not shown.</summary>
     public short PitLossS;
 
+    /// <summary>The next stop predicted from the learned split ("PARADA ~+52 s · box 32 s"), whole seconds; ≤ 0 = none,
+    /// and the tag falls back to <see cref="PitLossS"/>.</summary>
+    public short NextStopS, NextBoxS;
+
     /// <summary>"~" on the numbers that depend on Lr (caution). The P2 pill is drawn by the RaceLayout whenever page 2 is on screen.</summary>
     public bool IsEstimate;
 

@@ -99,7 +99,7 @@ public static class RaceLayout
             float edge = Pill("P2", pw, py);
             if ((v.Pills & StatusPills.Window) != 0) edge = Pill("JANELA", edge, py);
             if ((v.Pills & StatusPills.PitCaution) != 0) edge = Pill("PIT? AMARELA", edge, py);
-            if (v.PitLossS > 0) PitLossTag(v.PitLossS, edge, py);
+            PitTag(in v, edge, py);
             float pillH = PillH * k;
             _d.Size = new SizeF(pw, py + pillH);
         }
@@ -114,19 +114,40 @@ public static class RaceLayout
             return px - PillGap * k;
         }
 
-        /// <summary>The learned pit loss as a quiet tag at the left of the pill row: grey, regular weight, the pill's
-        /// background; drawn only when it ends clear of the status pills.</summary>
-        readonly void PitLossTag(short seconds, float edge, float py)
+        /// <summary>The stop's time as a quiet tag at the left of the pill row: grey, regular weight, the pill's background.
+        /// The next stop's prediction ("PARADA ~+52 s · box 32 s", without the box part when it does not fit) or else the
+        /// measured loss ("PARADA +35 s"); drawn only when it ends clear of the status pills.</summary>
+        readonly void PitTag(in RaceView v, float edge, float py)
         {
-            float k = _k;
-            Span<char> buf = stackalloc char[16];
-            int n = Cat(buf, 0, "PARADA +");
-            n += Count(seconds, buf[n..]);
-            n = Cat(buf, n, " s");
-            float tw = W(buf[..n], FontRole.Value, 400, PillFont, 0), w = 2 * PillPadH * k + tw;
-            if (w > edge) return;
+            Span<char> buf = stackalloc char[40];
+            if (v.NextStopS > 0)
+            {
+                int n = Cat(buf, 0, "PARADA ~+");
+                n += Count(v.NextStopS, buf[n..]);
+                n = Cat(buf, n, " s");
+                int shortLen = n;
+                n = Cat(buf, n, " · box ");
+                n += Count(v.NextBoxS, buf[n..]);
+                n = Cat(buf, n, " s");
+                if (!Tag(buf[..n], edge, py)) Tag(buf[..shortLen], edge, py);
+            }
+            else if (v.PitLossS > 0)
+            {
+                int n = Cat(buf, 0, "PARADA +");
+                n += Count(v.PitLossS, buf[n..]);
+                n = Cat(buf, n, " s");
+                Tag(buf[..n], edge, py);
+            }
+        }
+
+        /// <summary>Draws <paramref name="text"/> as the tag at the left edge if it fits before <paramref name="edge"/>.</summary>
+        readonly bool Tag(ReadOnlySpan<char> text, float edge, float py)
+        {
+            float k = _k, tw = W(text, FontRole.Value, 400, PillFont, 0), w = 2 * PillPadH * k + tw;
+            if (w > edge) return false;
             _d.FillRoundedRect(new RectF(0, py, w, PillH * k), PillRadius * k, GlanceTheme.Panel(_o.BackgroundOpacity));
-            T(buf[..n], FontRole.Value, 400, PillFont, 0, GlanceTheme.Label, PillPadH * k, py + PillPadV * k + Asc(FontRole.Value, PillFont));
+            T(text, FontRole.Value, 400, PillFont, 0, GlanceTheme.Label, PillPadH * k, py + PillPadV * k + Asc(FontRole.Value, PillFont));
+            return true;
         }
 
         // ---- L1 · PARADAS ----

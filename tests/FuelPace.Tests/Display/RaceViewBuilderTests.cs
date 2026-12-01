@@ -62,6 +62,22 @@ public sealed class RaceViewBuilderTests
         Assert.Equal((short)-1, RaceViewBuilder.Build(new OverlayState { Stops = StopsState.None }).PitLossS);
     }
 
+    [Fact] // the next stop's prediction, whole seconds; ≤ 0 or unknown → -1, and it needs the outlook
+    public void Next_stop_prediction_is_whole_seconds()
+    {
+        var o = Many(); o.NextStopS = 51.6; o.NextBoxS = 32.4;
+        var v = RaceViewBuilder.Build(WithOutlook(o));
+        Assert.Equal(((short)52, (short)32), (v.NextStopS, v.NextBoxS));
+
+        o.NextStopS = N; o.NextBoxS = N;
+        v = RaceViewBuilder.Build(WithOutlook(o));
+        Assert.Equal(((short)-1, (short)-1), (v.NextStopS, v.NextBoxS));
+
+        var none = RaceOutlook.None; none.NextStopS = 51.6; none.NextBoxS = 32.4; // not available: nothing to predict from
+        v = RaceViewBuilder.Build(WithOutlook(none));
+        Assert.Equal(((short)-1, (short)-1), (v.NextStopS, v.NextBoxS));
+    }
+
     [Fact]
     public void V31_4_final_splash()
     {

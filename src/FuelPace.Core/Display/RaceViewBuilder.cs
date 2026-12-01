@@ -20,7 +20,7 @@ public static class RaceViewBuilder
             Headline = RaceHeadline.None,
             Stops = -1, StopsExact = float.NaN, NeedL = -1, SpareL = float.NaN,
             MinusOneTarget = float.NaN, GainS = -1, CostS = -1,
-            WindowOpensIn = -1, WindowClosesIn = -1, Next = NextFill.None, NextLiters = -1, PitLossS = -1,
+            WindowOpensIn = -1, WindowClosesIn = -1, Next = NextFill.None, NextLiters = -1, PitLossS = -1, NextStopS = -1, NextBoxS = -1,
             Stint0 = float.NaN, Stint1 = float.NaN, Stint2 = float.NaN, Stint3 = float.NaN,
         };
 
@@ -79,6 +79,11 @@ public static class RaceViewBuilder
         v.WindowClosesIn = o.WindowClosesIn < 0 ? (short)-1 : (short)Math.Min(o.WindowClosesIn, MaxLaps);
         v.Next = o.Next;
         if (o.Next == NextFill.Liters) v.NextLiters = CeilWhole(o.NextLiters, MaxNeedL);
+        if (o.NextStopS > 0 && o.NextBoxS >= 0)
+        {
+            v.NextStopS = Seconds(o.NextStopS);
+            v.NextBoxS = Seconds(o.NextBoxS);
+        }
         return v;
     }
 

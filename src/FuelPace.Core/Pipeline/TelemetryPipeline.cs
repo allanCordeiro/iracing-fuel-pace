@@ -263,7 +263,7 @@ public sealed class TelemetryPipeline : ILapSink
         TrackStop(in f);
         // PRD v3.1 §9 (front E): pit entry and pit loss, learned every frame and saved off the telemetry thread.
         _pitLearner.Update(in f, Positive(_stint.MeanLapS, ctx?.Baseline?.LapMeanS ?? double.NaN));
-        if (_pitLearner.TryTake(out var pitEntryPct, out var pitLossSec)) SaveLearned(ctx, pitEntryPct, pitLossSec);
+        if (_pitLearner.TryTake(out var learned)) SaveLearned(ctx, in learned);
         var layout = Volatile.Read(ref _layout);
         if (layout?.HasCarIdx ?? f.HasCarIdx) _leader.Update(in f);
 
@@ -501,6 +501,8 @@ public sealed class TelemetryPipeline : ILapSink
             MeanL = planMean, LapDistPct = f.LapDistPct, FeasibleMinL = KnownLimit(flag.FeasibleMinL, _outlookLim),
             FuelVsTimeB = baseline?.FuelVsTime?.B ?? double.NaN,
             PitLossS = ctx?.Profile?.PitLossSec ?? double.NaN, SplashMarginLaps = stopsCfg.SplashMarginLaps,
+            PitLaneLossS = ctx?.Profile?.PitLaneLossSec ?? double.NaN, PitServiceS = ctx?.Profile?.PitServiceSec ?? double.NaN,
+            RefuelLps = ctx?.Profile?.RefuelRateLps ?? double.NaN,
             // §6.3: the splash is capped by the room in the tank at X: cap − (C − Lr_stint × MÉD)
             FreeTankAtBoxL = stops.Mode == PlanMode.Stops ? cap - Math.Max(0, f.FuelLevel - stops.BoxLapsRemaining * planMean) : double.NaN,
             IsEstimate = input.Inactive ? _outlookEstimate : flag.TargetIsEstimate,
@@ -551,20 +553,19 @@ public sealed class TelemetryPipeline : ILapSink
     /// replaces the one in use (as a saved capture does), so the planner sees them without a reload. The session info is
     /// passed so a first-ever session at a track creates its profile. Rare (once per stop), so the closure (in
     /// <see cref="EnqueueLearned"/>) is fine; a value learned before the session info arrived is dropped.</summary>
-    private void SaveLearned(SessionContext? ctx, double? pitEntryPct, double? pitLossSec)
+    private void SaveLearned(SessionContext? ctx, in LearnedPit learned)
     {
         if (ctx is null || _store is not { } store || _io is not { } io) return;
-        EnqueueLearned(store, io, ctx.Info, ctx.ProfileKey, pitEntryPct, pitLossSec);
+        EnqueueLearned(store, io, ctx.Info, ctx.ProfileKey, learned);
     }
 
     /// <summary>Its own method: a lambda that captures parameters makes the compiler allocate the closure on entry, so
     /// in <see cref="SaveLearned"/> it would allocate before the null checks, on every learned stop without a store.</summary>
-    private void EnqueueLearned(ProfileStore store, BackgroundWorkQueue io, SessionInfo info, string key, double? pitEntryPct,
-        double? pitLossSec)
+    private void EnqueueLearned(ProfileStore store, BackgroundWorkQueue io, SessionInfo info, string key, LearnedPit learned)
     {
         if (!io.Enqueue(() =>
             {
-                if (store.UpdateLearned(info, pitEntryPct, pitLossSec) is { } doc) InstallSavedProfile(key, doc);
+                if (store.UpdateLearned(info, in learned) is { } doc) InstallSavedProfile(key, doc);
             }))
             _log.Text(DiagLevel.Error, "storage", "learned pit values not saved: I/O queue disposed");
     }

@@ -1,3 +1,4 @@
+using FuelPace.Core.Race;
 using System.Text;
 using System.Text.Json;
 using FuelPace.Core.Capture;
@@ -123,35 +124,38 @@ public sealed class ProfileStore
     }
 
     /// <summary>
-    /// PRD v3.1 §9, I/O thread: stores the learned <c>pitEntryPct</c> / <c>pitLossSec</c> in the profile of
+    /// PRD v3.1 §9, I/O thread: stores the learned pit values (<see cref="LearnedPit"/>) in the profile of
     /// <paramref name="key"/> (<see cref="SessionInfo.ProfileKey"/>, <c>{car}__{track}</c>); a null value leaves the stored
     /// one as it is. Captures and baseline are written back as read. Returns the saved document (the pipeline installs it in
     /// the session context), or null when nothing was saved: no profile on disk yet (the first capture creates it), a
     /// corrupt one (quarantined) or a newer-schema one (left untouched), or a failed write (logged with
     /// <see cref="DiagEvent.ProfileSaveFailed"/>). Never throws.
     /// </summary>
-    public ProfileDocument? UpdateLearned(string key, double? pitEntryPct, double? pitLossSec)
+    public ProfileDocument? UpdateLearned(string key, in LearnedPit learned)
     {
         // The key joins the raw car path and track name with "__"; car paths never hold it, so the first one splits them.
         int cut = key.IndexOf("__", StringComparison.Ordinal);
         if (cut < 0) return null;
-        return UpdateLearnedAt(PathFor(key[..cut], key[(cut + 2)..]), null, pitEntryPct, pitLossSec);
+        return UpdateLearnedAt(PathFor(key[..cut], key[(cut + 2)..]), null, learned);
     }
 
     /// <summary>Same as the key overload, but a missing profile is created from <paramref name="info"/> (as
     /// <see cref="AppendCapture"/> does), so a first-ever session keeps what it learned.</summary>
-    public ProfileDocument? UpdateLearned(SessionInfo info, double? pitEntryPct, double? pitLossSec) =>
-        UpdateLearnedAt(PathFor(info.CarPath, info.TrackName), info, pitEntryPct, pitLossSec);
+    public ProfileDocument? UpdateLearned(SessionInfo info, in LearnedPit learned) =>
+        UpdateLearnedAt(PathFor(info.CarPath, info.TrackName), info, learned);
 
-    private ProfileDocument? UpdateLearnedAt(string path, SessionInfo? createFrom, double? pitEntryPct, double? pitLossSec)
+    private ProfileDocument? UpdateLearnedAt(string path, SessionInfo? createFrom, LearnedPit learned)
     {
         try
         {
             var state = TryLoad(path, out var doc);
             if (state == LoadResult.Missing && createFrom is not null) doc = ProfileDocument.CreateFor(createFrom);
             else if (state != LoadResult.Loaded) return null;
-            if (pitEntryPct is { } e) doc!.PitEntryPct = e;
-            if (pitLossSec is { } l) doc!.PitLossSec = l;
+            if (learned.EntryPct is { } e) doc!.PitEntryPct = e;
+            if (learned.LossSec is { } l) doc!.PitLossSec = l;
+            if (learned.LaneLossSec is { } ln) doc!.PitLaneLossSec = ln;
+            if (learned.ServiceSec is { } sv) doc!.PitServiceSec = sv;
+            if (learned.RefuelLps is { } r) doc!.RefuelRateLps = r;
             try
             {
                 Write(path, doc!);

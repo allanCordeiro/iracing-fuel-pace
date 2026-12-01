@@ -17,8 +17,8 @@ public class PitLearnerTests
         public int Lap = 5;
         public float Pct;
         public bool Pit, Stall, OnTrack = true;
-        public float Tow;
-        public double? Entry, Loss;
+        public float Tow, Fuel = 20;
+        public double? Entry, Loss, Lane, Service, Rate;
         public int Takes;
 
         bool _hasLast, _lastPit, _lastStall, _lastOnTrack;
@@ -50,14 +50,17 @@ public class PitLearnerTests
             var f = new TelemetryFrame
             {
                 SessionTime = T, LapCompleted = Lap, Lap = Lap + 1, LapDistPct = pct, OnPitRoad = pit,
-                PlayerCarInPitStall = stall, IsOnTrack = onTrack, PlayerCarTowTime = tow,
+                PlayerCarInPitStall = stall, IsOnTrack = onTrack, PlayerCarTowTime = tow, FuelLevel = Fuel,
             };
             L.Update(in f, Mean);
-            if (L.TryTake(out var e, out var l))
+            if (L.TryTake(out var got))
             {
                 Takes++;
-                if (e is not null) Entry = e;
-                if (l is not null) Loss = l;
+                if (got.EntryPct is { } e) Entry = e;
+                if (got.LossSec is { } l) Loss = l;
+                if (got.LaneLossSec is { } ln) Lane = ln;
+                if (got.ServiceSec is { } sv) Service = sv;
+                if (got.RefuelLps is { } r) Rate = r;
             }
             if (advance) { _hasLast = true; _lastPct = pct; _lastPit = pit; _lastStall = stall; _lastOnTrack = onTrack; _lastTow = tow; }
         }
@@ -82,6 +85,99 @@ public class PitLearnerTests
             T = lapStart + inLapS + outLapS - 1;     // the out-lap ends on track
             Cross(0.0f);
         }
+    }
+
+    /// <summary>A whole stop like <see cref="Drive.Stop"/>, with <paramref name="stallS"/> s stopped in the stall: first
+    /// <paramref name="preS"/> s without fuel, then <paramref name="liters"/> L added over <paramref name="refuelS"/> s
+    /// (one frame per second), then the rest of the stall.</summary>
+    static void ServiceStop(Drive d, double inLapS, double outLapS, double stallS, double preS, double refuelS, float liters)
+    {
+        d.Pit = false; d.Stall = false; d.Teleport = true; d.Cross(0f);
+        double lapStart = d.T;
+        d.Pct = 0.5f; d.Step(0);
+        d.Pct = 0.96f; d.Step(inLapS * 0.5);
+        d.Pct = 0.97f; d.Pit = true; d.Step();
+        d.Pct = 0.99f; d.Stall = true; d.Step();         // the stall starts here
+        double stallStart = d.T;
+        d.Step(preS);                                      // stopped, no fuel yet
+        int n = (int)refuelS;
+        for (int i = 0; i < n; i++) { d.Fuel += liters / n; d.Step(1); }
+        d.T = stallStart + stallS - 1; d.Step(0);
+        d.Stall = false; d.Step(1);                        // leaves the stall at stallStart + stallS
+        d.T = lapStart + inLapS - 1;
+        d.Cross(0.01f);
+        d.Pct = 0.05f; d.Pit = false; d.Step();
+        for (int i = 1; i <= 6; i++) { d.Pct = 0.05f + 0.09f * i; d.Step(outLapS * 0.5 / 6); }
+        d.Pct = 0.95f; d.Step(0);
+        d.T = lapStart + inLapS + outLapS - 1;
+        d.Cross(0.0f);
+    }
+
+    [Fact] // the 38 s loss splits into the lane (loss − stall) and the service (stall − refuel); the rate is L / s fuelling
+    public void A_stop_splits_into_lane_service_and_refuel_rate()
+    {
+        var d = new Drive();
+        d.Step();
+        ServiceStop(d, inLapS: 130, outLapS: 108, stallS: 25, preS: 3, refuelS: 20, liters: 50);
+        Assert.Equal(38, d.Loss!.Value, 6);
+        Assert.Equal(38 - 25, d.Lane!.Value, 6);
+        Assert.Equal(25 - 20, d.Service!.Value, 6);
+        Assert.Equal(50.0 / 20, d.Rate!.Value, 6);
+    }
+
+    [Fact] // a second stop averages lane and service per stop and the rate over all the fuel added
+    public void Lane_service_and_rate_are_the_sessions_means()
+    {
+        var d = new Drive();
+        d.Step();
+        ServiceStop(d, 130, 108, stallS: 25, preS: 3, refuelS: 20, liters: 50);   // lane 13, service 5
+        ServiceStop(d, 125, 105, stallS: 15, preS: 2, refuelS: 10, liters: 30);   // loss 30: lane 15, service 5
+        Assert.Equal(14, d.Lane!.Value, 6);
+        Assert.Equal(5, d.Service!.Value, 6);
+        Assert.Equal(80.0 / 30, d.Rate!.Value, 6);
+    }
+
+    [Fact] // a stop without fuel (tyres only) learns the lane and the service, not the rate
+    public void A_stop_without_fuel_learns_no_rate()
+    {
+        var d = new Drive();
+        d.Step();
+        ServiceStop(d, 130, 108, stallS: 25, preS: 3, refuelS: 0, liters: 0);
+        Assert.Equal(13, d.Lane!.Value, 6);
+        Assert.Equal(25, d.Service!.Value, 6);
+        Assert.Null(d.Rate);
+    }
+
+    [Fact] // the rate is the car's: a refuel learns it even when the stop gives no loss (tow in the in-lap)
+    public void The_refuel_rate_is_learned_even_from_a_stop_with_no_loss()
+    {
+        var d = new Drive();
+        d.Step();
+        d.Cross(0f);
+        d.Pct = 0.3f; d.Step(0);
+        d.Tow = 20; d.Step(); d.Tow = 0; d.Step();
+        d.Pct = 0.5f; d.Step(0); d.Pct = 0.97f; d.Pit = true; d.Step();
+        d.Stall = true; d.Step();
+        for (int i = 0; i < 10; i++) { d.Fuel += 3; d.Step(1); }
+        d.Stall = false; d.Step();
+        d.T += 100; d.Cross(0.01f); d.Pit = false; d.Step(); d.T += 100; d.Cross(0f);
+        Assert.Null(d.Loss);
+        Assert.Null(d.Lane);
+        Assert.Equal(3, d.Rate!.Value, 6);
+    }
+
+    [Fact] // a driver swap in the stall: the tank seen by the new driver is not a refuel
+    public void Fuel_seen_while_out_of_the_car_is_not_a_refuel()
+    {
+        var d = new Drive();
+        d.Step();
+        d.Pct = 0.5f; d.Step(); d.Pct = 0.97f; d.Pit = true; d.Step();
+        d.Stall = true; d.Step();
+        d.OnTrack = false; d.Fuel = 0; d.Step();
+        d.OnTrack = true; d.Fuel = 110; d.Step();
+        for (int i = 0; i < 5; i++) d.Step(1);
+        d.Stall = false; d.Step();
+        Assert.Null(d.Rate);
     }
 
     [Fact]
@@ -138,11 +234,13 @@ public class PitLearnerTests
         f.SessionTime = 1.5; f.LapDistPct = 0.93f; l.Update(in f, double.NaN);
         f.SessionTime = 2; f.LapDistPct = 0.97f; f.OnPitRoad = true; f.PlayerCarInPitStall = true;
         l.Update(in f, double.NaN);
-        Assert.True(l.TryTake(out e, out loss));
+        Assert.True(l.TryTake(out var got));
+        e = got.EntryPct; loss = got.LossSec;
         Assert.Equal(0.97, e!.Value, 5);
+        Assert.Null(loss);
         f.SessionTime = 100; f.LapCompleted = 6; f.LapDistPct = 0.01f; l.Update(in f, double.NaN);
         f.SessionTime = 200; f.LapCompleted = 7; f.OnPitRoad = false; l.Update(in f, double.NaN);
-        Assert.False(l.TryTake(out _, out _));
+        Assert.False(l.TryTake(out _));
     }
 
     [Fact]

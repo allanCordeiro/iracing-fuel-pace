@@ -8,6 +8,10 @@ public struct OutlookInput
     public double FuelL, ReserveL, UsableTankL, LapsToFlag, MeanL, LapDistPct, FeasibleMinL, FuelVsTimeB,
         PitLossS, SplashMarginLaps, FreeTankAtBoxL;
 
+    /// <summary>2026-12-01: the learned split of a stop: the lane loss (s), the time stopped not fuelling (s) and the refuel
+    /// rate (L/s). NaN = not learned.</summary>
+    public double PitLaneLossS, PitServiceS, RefuelLps;
+
     public bool IsEstimate;
     public StintHistory Stints;
 }
@@ -47,7 +51,8 @@ public static class RaceOutlookCalculator
         o.MinusOneFeasible = StopsMath.Round2(o.MinusOneTargetL) >= StopsMath.Round2(i.FeasibleMinL);
         if (o.MinusOneFeasible && !double.IsNaN(i.FuelVsTimeB) && !double.IsNaN(i.PitLossS))
         {
-            o.GainS = i.PitLossS;
+            // a stop less saves its lane and service; the fuel goes in anyway in the other stops
+            o.GainS = double.IsNaN(i.PitLaneLossS) || double.IsNaN(i.PitServiceS) ? i.PitLossS : i.PitLaneLossS + i.PitServiceS;
             // b is the s/L slope of the lap time on the fuel (negative: less fuel, slower), so the saving costs −b × L.
             o.CostS = -i.FuelVsTimeB * (mean - o.MinusOneTargetL) * lr;
         }
@@ -65,6 +70,14 @@ public static class RaceOutlookCalculator
             o.Next = NextFill.Liters;
             o.NextLiters = o.NeedL + i.SplashMarginLaps * mean;
             if (i.FreeTankAtBoxL < o.NextLiters) o.NextLiters = Math.Max(0, i.FreeTankAtBoxL);
+        }
+
+        // 2026-12-01: the next stop's time: the service plus the liters over the refuel rate in the stall, the lane on top
+        double liters = o.Next == NextFill.Liters ? o.NextLiters : i.FreeTankAtBoxL;
+        if (liters >= 0 && i.RefuelLps > 0 && i.PitServiceS >= 0 && i.PitLaneLossS >= 0)
+        {
+            o.NextBoxS = i.PitServiceS + liters / i.RefuelLps;
+            o.NextStopS = i.PitLaneLossS + o.NextBoxS;
         }
         return o;
     }
