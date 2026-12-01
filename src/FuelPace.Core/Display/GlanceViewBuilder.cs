@@ -119,15 +119,17 @@ public static class GlanceViewBuilder
                 v.FeasibleMin = F(R2(lim));
                 break;
         }
-        v.Target = F(a);
+        // Near the pit entry Lr_stint -> 0 and usable/Lr explodes (or goes negative below the reserve): that is no target, it draws "—".
+        double tgt = c - res <= 0 || double.IsNaN(a) || double.IsInfinity(a) || Math.Abs(a) > 99.99 ? double.NaN : a;
+        v.Target = F(tgt);
 
         // F2: whole hundredths, so a half-cent never lands on the wrong side through floating point.
         v.ShowBar = cfg.ShowBar && state is SignalState.Blue or SignalState.Red;
-        if (v.ShowBar && !double.IsNaN(a))
+        if (v.ShowBar && !double.IsNaN(tgt))
         {
             int q = v.BarSteps;
-            v.BarMarkerQ = Step(R2(s.LapProjectionL), a, q);
-            v.BarGhostQ = Step(R2(s.LastLapL), a, q);
+            v.BarMarkerQ = Step(R2(s.LapProjectionL), tgt, q);
+            v.BarGhostQ = Step(R2(s.LastLapL), tgt, q);
         }
         return v;
     }

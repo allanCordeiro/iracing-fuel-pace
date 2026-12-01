@@ -24,6 +24,34 @@ public class GlanceViewBuilderTests
 
     static GlanceView Build(in OverlayState s, GlanceConfig? cfg = null) => GlanceViewBuilder.Build(in s, cfg ?? Cfg);
 
+    // ---- final review: no garbage target at the pit entry (Lr_stint -> 0) ----
+
+    [Fact]
+    public void Target_explosion_near_pit_entry_is_dash_in_blue()
+    {
+        // usable 49.5 / Lr 0.35 = 141: not a target
+        var v = Build(St(SignalState.Blue, fuel: 50, lr: 0.35, proj: 2.38, last: 2.38, mean: 2.37, target: 49.5 / 0.35, lim: 2.23));
+        Assert.True(float.IsNaN(v.Target));
+    }
+
+    [Fact]
+    public void Target_below_reserve_is_dash_in_pit()
+    {
+        var v = Build(St(SignalState.NotFeasible, fuel: 0.4, lr: 5, proj: 2.38, last: 2.38, mean: 2.37, target: (0.4 - 0.5) / 5 * -100, lim: 2.23));
+        Assert.Equal(DecisionKind.Pit, v.Decision);
+        Assert.True(float.IsNaN(v.Target));
+        Assert.Equal(2.23f, v.FeasibleMin);
+        var neg = Build(St(SignalState.NotFeasible, fuel: 0.1, lr: 0.01, proj: 2.38, last: 2.38, mean: 2.37, target: -40 / 0.01, lim: 2.23));
+        Assert.True(float.IsNaN(neg.Target));
+    }
+
+    [Fact]
+    public void Target_ulp_garbage_is_dash()
+    {
+        var v = Build(St(SignalState.NotFeasible, fuel: 0.5, lr: 1e-7, proj: 2.38, last: 2.38, mean: 2.37, target: -2.0971520e7, lim: 2.23));
+        Assert.True(float.IsNaN(v.Target));
+    }
+
     // ---- V3-1, by hand (state coherent with each row) ----
 
     [Fact]
