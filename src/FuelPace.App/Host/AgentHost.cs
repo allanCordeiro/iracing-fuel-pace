@@ -597,6 +597,7 @@ public sealed partial class AgentHost : IDisposable
         switch (c)
         {
             case OverlayCommand.TogglePage:
+                if (_editMode) break; // page 1 is what edit mode places: the hidden page state must not flip
                 _pages.Toggle();
                 _scheduler.InvalidateOptions();
                 break;
@@ -608,12 +609,13 @@ public sealed partial class AgentHost : IDisposable
 
     /// <summary>
     /// DP4: page 2 is drawn normally with the driver in the car (<c>Stops.InCar</c>), also on pit road where the engine is
-    /// INATIVO (no dimming, no auto-hide). Out of the car (garage, spectating, a teammate driving, no sim) everything is the
+    /// INATIVO (no dimming, no auto-hide) and the outlook has numbers; without them (practice, the cool-down) it falls back to the inactive
+    /// page 1 as in v3. Out of the car (garage, spectating, a teammate driving, no sim) everything is the
     /// inactive page 1, as in v3; edit mode places page 1, whose chrome it is.
     /// </summary>
     private OverlayPage PageFor(in OverlayState state) =>
         _pages.Page == OverlayPage.Race && !_editMode && state.Stops.InCar
-        && (state.State != SignalState.Inactive || state.Stops.OnPitRoad)
+        && (state.State != SignalState.Inactive || (state.Stops.OnPitRoad && state.Stops.Outlook.Available))
             ? OverlayPage.Race
             : OverlayPage.Stint;
 

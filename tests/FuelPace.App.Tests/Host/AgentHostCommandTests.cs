@@ -57,6 +57,11 @@ public sealed class AgentHostCommandTests
         rig.Ui.Drain();
     }
 
+    /// <summary>A stored baseline, so the outlook has its MÉD from the start (without it the race page is all "—" before lap 1 and,
+    /// on pit road, the host falls back to page 1).</summary>
+    static void WithBaseline(HostRig rig) =>
+        new ProfileStore(rig.AppData).Save(SyntheticRace.Profile(SessionInfoParser.Parse(SyntheticRace.Yaml)));
+
     static void WaitPage(HostRig rig, OverlayPage page, string what) =>
         rig.WaitUntil(() => rig.Host.LastRenderedPage == page, what, pump: Tick);
 
@@ -65,6 +70,7 @@ public sealed class AgentHostCommandTests
     {
         using var rig = new HostRig(); // auto-hide on, the default
         var src = Segments(rig, 1800, pit: (600, 1200));
+        WithBaseline(rig);
         rig.Sources.Then(() => src);
         rig.Start();
 
@@ -75,6 +81,7 @@ public sealed class AgentHostCommandTests
 
         RunTo(rig, src, 1000, pit: true, caution: false); // 400 frames (6.7 s) on pit road: past the auto-hide delay
         Assert.Equal(SignalState.Inactive, rig.Host.LastRendered.State); // the engine is INATIVO there
+        Assert.True(rig.Host.LastRendered.Stops.Outlook.Available); // with an outlook: P2 stays, as DP4 says
         Assert.Equal(OverlayPage.Race, rig.Host.LastRenderedPage);
         Assert.True(rig.Surface.Visible);
         Assert.Equal(GlanceMode.Inactive, rig.Host.LastRenderedView.Mode); // page 1 would be the dimmed panel
@@ -95,6 +102,47 @@ public sealed class AgentHostCommandTests
         Assert.True(rig.Surface.Visible);
 
         RunTo(rig, src, 1300, pit: false, caution: false); // out of pit road: page 1
+        Assert.Equal(OverlayPage.Stint, rig.Host.LastRenderedPage);
+    }
+
+    [Fact] // final review: P2 on pit road is exempt only while the outlook has numbers; in practice it falls back to page 1
+    public void Practice_pit_stall_without_an_outlook_shows_the_inactive_page_1_and_hides_it()
+    {
+        using var rig = new HostRig(); // auto-hide on, the default
+        var list = SyntheticRace.Frames(3, false).Take(1500).ToArray();
+        for (int i = 600; i < list.Length; i++) list[i].OnPitRoad = true;
+        string practice = SampleYaml.WithSessions(SampleYaml.SessionBlock(0, "Practice", "unlimited", "unlimited"));
+        var src = new FakeSource(SyntheticIbt.Write(rig.TempFile(".ibt"), practice, list), rig.Clock, gated: true);
+        rig.Sources.Then(() => src);
+        rig.Start();
+
+        RunTo(rig, src, 1000, pit: true, caution: false);
+        Assert.Equal(SignalState.Inactive, rig.Host.LastRendered.State);
+        Assert.False(rig.Host.LastRendered.Stops.Outlook.Available);
+        Assert.Equal(OverlayPage.Stint, rig.Host.LastRenderedPage);
+        rig.WaitUntil(() => !rig.Surface.Visible, "auto-hide of the inactive page 1 in a practice stall", pump: Tick);
+    }
+
+    [Fact] // final review: the page key does nothing in edit mode (page 1 is what is placed), so the hidden state does not flip
+    public void Toggle_page_is_ignored_in_edit_mode()
+    {
+        using var rig = new HostRig();
+        var src = Segments(rig, 600);
+        WithBaseline(rig);
+        rig.Sources.Then(() => src);
+        rig.Start();
+        RunTo(rig, src, 300, pit: false, caution: false);
+        Assert.NotEqual(SignalState.Inactive, rig.Host.LastRendered.State);
+        Assert.Equal(OverlayPage.Stint, rig.Host.LastRenderedPage);
+
+        rig.Hotkeys.Press(AgentHost.HotkeyToggleEdit);
+        rig.Ui.Drain();
+        rig.Hotkeys.Press(AgentHost.HotkeyTogglePage); // ignored
+        rig.Ui.Drain();
+        rig.Hotkeys.Press(AgentHost.HotkeyToggleEdit);
+        rig.Ui.Drain();
+        RunTo(rig, src, 500, pit: false, caution: false);
+        Assert.NotEqual(SignalState.Inactive, rig.Host.LastRendered.State);
         Assert.Equal(OverlayPage.Stint, rig.Host.LastRenderedPage);
     }
 
@@ -142,6 +190,7 @@ public sealed class AgentHostCommandTests
             if (i >= 1000) list[i].IsOnTrack = false;
         }
         var src = new FakeSource(SyntheticIbt.Write(rig.TempFile(".ibt"), SyntheticRace.Yaml, list), rig.Clock, gated: true);
+        WithBaseline(rig);
         rig.Sources.Then(() => src);
         rig.Start();
 
@@ -170,6 +219,7 @@ public sealed class AgentHostCommandTests
         settings.Stops.AutoPageOnCaution = auto;
         rig.WriteSettings(settings);
         var src = Segments(rig, 1500, pit: (300, 600), caution: (900, 1200));
+        WithBaseline(rig);
         rig.Sources.Then(() => src);
         rig.Start();
 
