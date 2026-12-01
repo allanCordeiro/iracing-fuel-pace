@@ -24,6 +24,10 @@ public static class RaceViewBuilder
             Stint0 = float.NaN, Stint1 = float.NaN, Stint2 = float.NaN, Stint3 = float.NaN,
         };
 
+        // the page 1 status pills that matter on a caution (stops mode only, as there)
+        if (s.Stops.Mode == PlanMode.Stops)
+            v.Pills = GlanceViewBuilder.MapPills(s.Stops.Pills) & (StatusPills.Window | StatusPills.PitCaution);
+
         // L4 does not need the tank: the history shows whenever the pipeline has one
         var h = o.Stints;
         v.StintCount = (byte)Math.Min(h.Count, (byte)4);

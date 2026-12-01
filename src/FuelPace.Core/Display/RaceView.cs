@@ -40,4 +40,8 @@ public record struct RaceView
 
     /// <summary>"~" on the numbers that depend on Lr (caution). The P2 pill is drawn by the RaceLayout whenever page 2 is on screen.</summary>
     public bool IsEstimate;
+
+    /// <summary>Only <see cref="StatusPills.Window"/> and <see cref="StatusPills.PitCaution"/>: a caution switches to this page, so the
+    /// "PIT? AMARELA" pill has to show here too, next to P2 (the same Stops pills as page 1).</summary>
+    public StatusPills Pills;
 }

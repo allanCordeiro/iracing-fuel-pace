@@ -162,3 +162,10 @@ Respostas às perguntas e aos pontos de revisão; também registradas no PRD (`d
 - P2 no host → o `RaceLayout` da frente B substitui o esqueleto 0×0; o host o desenha com a pílula `P2` e sem esmaecer no pit road com o piloto no carro (conferido no mesmo teste e em `Page_2_follows_pit_road_and_is_drawn_normally_there`).
 - Prévia nova `docs/v3.1/preview/p1-stint-box-vermelho.svg` (`Lr_stint = 1,0`, `C = 3,0`, chip vermelho `BOX esta volta`) → o chip vermelho não tinha prévia.
 - Replay (`tools/FuelPace.Replay`) → sem `--capture` o pipeline não recebe o `ProfileStore`: o `PitLearner` gravava (e, com a sobrecarga nova, criava) perfis a partir de um replay comum, contra a promessa "read only" do uso; com `--capture` grava como antes. Ganhou `--stops auto|off` (padrão `auto`, o do app) e uma linha `PARADAS … box em …` só no modo com paradas → `--stops off` reproduz a saída da v3 linha a linha (regressão da Task 6). Escolha conservadora: nada do usuário é escrito por uma ferramenta de leitura.
+
+## Revisão final
+
+- Alvo no fim da volta do box → `usable / Lr_stint` explode quando Lr_stint → 0 (e fica negativo abaixo da reserva) → com `C − reserva ≤ 0` ou `|A| > 99,99` (ou não finito) o `GlanceViewBuilder` publica `Target = NaN` (a barra some junto) e a tela mostra "—", também no "alvo" cinza do PIT; só exibição, o motor não muda; PIT FALTAM fica como está.
+- P2 no pit road sem esmaecer nem esconder (DP4) → só vale com `Stops.Outlook.Available`; em treino e no resfriamento pós-corrida (sem Lr) o host volta à P1 inativa, que o auto-hide esconde como na v3 → antes a P2 de "—" ficava na tela para sempre.
+- Pílula `PIT? AMARELA` → uma bandeira amarela troca para a P2 e o `RaceLayout` só desenhava `P2` → a P2 também desenha `JANELA` e `PIT? AMARELA` à esquerda de `P2` (`RaceView.Pills`, as mesmas pílulas de Stops da P1, só no modo com paradas, mesmo estilo); sem alocação.
+- Atalho de alternar página no modo de edição → a P1 é o que se posiciona e a página escondida virava sem ninguém ver → `TogglePage` é ignorado com `_editMode`.

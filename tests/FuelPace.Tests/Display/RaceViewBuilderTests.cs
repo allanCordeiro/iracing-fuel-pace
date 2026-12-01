@@ -204,4 +204,16 @@ public sealed class RaceViewBuilderTests
         for (int i = 0; i < 10_000; i++) { RaceViewBuilder.Build(in a); RaceViewBuilder.Build(in b); RaceViewBuilder.Build(in c); }
         m.AssertNone();
     }
+
+    [Fact] // final review: the JANELA and PIT? AMARELA pills of page 1 also show next to P2 (a caution switches to page 2)
+    public void Window_and_pit_caution_pills_travel_to_page_2()
+    {
+        var s = WithOutlook(Many());
+        s.Stops.Pills = StopsPills.Window | StopsPills.PitCaution | StopsPills.ExtraStop | StopsPills.Max;
+        Assert.Equal(StatusPills.Window | StatusPills.PitCaution, RaceViewBuilder.Build(in s).Pills);
+        s.Stops.Pills = StopsPills.PitCaution;
+        Assert.Equal(StatusPills.PitCaution, RaceViewBuilder.Build(in s).Pills);
+        s.Stops.Mode = PlanMode.Race; // race mode: page 1 draws no stops pills either
+        Assert.Equal(StatusPills.None, RaceViewBuilder.Build(in s).Pills);
+    }
 }

@@ -304,9 +304,26 @@ public sealed class RaceLayoutTests
     }
 
     [Fact]
+    public void Status_pills_sit_left_of_P2_on_the_same_line()
+    {
+        var v = Many();
+        v.Pills = StatusPills.Window | StatusPills.PitCaution;
+        var d = Build(v);
+        var p2 = Text(d, "P2"); var jan = Texts(d).Last(x => x.Text == "JANELA").Cmd; // the L3 label is also "JANELA"
+        var amb = Text(d, "PIT? AMARELA");
+        Assert.Equal(p2.BaselineY, jan.BaselineY, 0.01);
+        Assert.Equal(p2.BaselineY, amb.BaselineY, 0.01);
+        Assert.True(jan.X + Width("JANELA", jan) < p2.X);
+        Assert.True(amb.X + Width("PIT? AMARELA", amb) < jan.X); // page 1 order from the right: JANELA, then PIT? AMARELA
+        Assert.Equal(10f, amb.SizePx);
+        Assert.True(amb.X >= 0);
+        Assert.False(Has(Build(Many()), "PIT? AMARELA"));
+    }
+
+    [Fact]
     public void Build_allocates_nothing_after_warmup()
     {
-        var many = Many(); many.IsEstimate = true; many.MinusOneFeasible = true; many.GainS = 30; many.CostS = 12;
+        var many = Many(); many.IsEstimate = true; many.MinusOneFeasible = true; many.GainS = 30; many.CostS = 12; many.Pills = StatusPills.Window | StatusPills.PitCaution;
         var splash = Splash();
         var none = RaceViewBuilder.Build(new OverlayState { Stops = StopsState.None });
         var nostop = Many(); nostop.Headline = RaceHeadline.NoStop; nostop.Stops = 0; nostop.SpareL = 3.5f; nostop.ShowMinusOne = false;

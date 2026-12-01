@@ -94,13 +94,23 @@ public static class RaceLayout
             top += (L3Font + LineGap) * k;
             Stints(in v, top);
 
-            // the P2 pill, right-aligned under the panel
+            // the P2 pill, right-aligned under the panel, and the JANELA / PIT? AMARELA pills of page 1 to its left
             float py = ph + PillGap * k;
-            float tw = W("P2", FontRole.Value, 600, PillFont, 0), pillW = 2 * PillPadH * k + tw, pillH = PillH * k;
-            float px = pw - pillW;
-            _d.FillRoundedRect(new RectF(px, py, pillW, pillH), PillRadius * k, GlanceTheme.Panel(_o.BackgroundOpacity));
-            T("P2", FontRole.Value, 600, PillFont, 0, GlanceTheme.Text, px + PillPadH * k, py + PillPadV * k + Asc(FontRole.Value, PillFont));
+            float edge = Pill("P2", pw, py);
+            if ((v.Pills & StatusPills.Window) != 0) edge = Pill("JANELA", edge, py);
+            if ((v.Pills & StatusPills.PitCaution) != 0) edge = Pill("PIT? AMARELA", edge, py);
+            float pillH = PillH * k;
             _d.Size = new SizeF(pw, py + pillH);
+        }
+
+        /// <summary>One pill ending at <paramref name="edge"/>; returns the edge for the next pill on its left.</summary>
+        readonly float Pill(ReadOnlySpan<char> text, float edge, float py)
+        {
+            float k = _k, tw = W(text, FontRole.Value, 600, PillFont, 0), pillW = 2 * PillPadH * k + tw, pillH = PillH * k;
+            float px = edge - pillW;
+            _d.FillRoundedRect(new RectF(px, py, pillW, pillH), PillRadius * k, GlanceTheme.Panel(_o.BackgroundOpacity));
+            T(text, FontRole.Value, 600, PillFont, 0, GlanceTheme.Text, px + PillPadH * k, py + PillPadV * k + Asc(FontRole.Value, PillFont));
+            return px - PillGap * k;
         }
 
         // ---- L1 · PARADAS ----

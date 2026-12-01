@@ -134,7 +134,7 @@ public static class GlanceViewBuilder
         return v;
     }
 
-    static StatusPills MapPills(StopsPills p)
+    internal static StatusPills MapPills(StopsPills p)
     {
         var r = StatusPills.None;
         if ((p & StopsPills.Window) != 0) r |= StatusPills.Window;
