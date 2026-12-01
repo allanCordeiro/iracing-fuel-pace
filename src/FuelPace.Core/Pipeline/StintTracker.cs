@@ -1,5 +1,6 @@
 using FuelPace.Core.Diagnostics;
 using FuelPace.Core.Laps;
+using FuelPace.Core.Strategy;
 using FuelPace.Core.Telemetry;
 
 namespace FuelPace.Core.Pipeline;
@@ -10,11 +11,17 @@ namespace FuelPace.Core.Pipeline;
 /// minimum since the stint started, which also catches gradual pit refuelling (R14). A refuel during a pit stop already
 /// started the stint, so that stop's exit does not start another. The last <see cref="MaxWindow"/> valid laps of the stint
 /// are kept, so <see cref="Resize"/> changes the mean window without losing the stint (R15). Allocation-free per frame.
+/// <para>PRD v3.1: it also keeps, for this session, the mean of all the valid laps of each stint: the previous stint's
+/// (<see cref="PreviousStintMeanL"/>, DP3) and the last four (<see cref="History"/>, §6.4). A stint enters them with at
+/// least 2 valid laps, the rule of <see cref="MeanFuelL"/>.</para>
 /// </summary>
 public sealed class StintTracker
 {
     public const double RefuelRiseL = 0.3;
     public const int MaxWindow = 16;
+    /// <summary>PRD v3.1 §6.4: the stints the race page shows.</summary>
+    public const int HistoryStints = 4;
+    private const int MinStintLaps = 2;
     private const int CausePitExit = 0, CauseRefuel = 1;
 
     private int _window;
@@ -27,6 +34,12 @@ public sealed class StintTracker
     private bool _followRise;
     private bool _refuelStartedThisStop;
     private double _stintStart;
+    /// <summary>All the valid laps of the stint in progress (not only the window).</summary>
+    private double _stintFuel;
+    private int _stintValid;
+    /// <summary>The means of the last completed stints, a ring of <see cref="HistoryStints"/>.</summary>
+    private readonly double[] _done = new double[HistoryStints];
+    private int _doneHead, _doneCount;
 
     public StintTracker(int window, DiagLog? log = null)
     {
@@ -53,6 +66,10 @@ public sealed class StintTracker
         _head = _count = 0;
         LapsDone = 0;
         MeanFuelL = MeanLapS = double.NaN;
+        _stintFuel = 0;
+        _stintValid = 0;
+        _doneHead = _doneCount = 0;
+        PreviousStintMeanL = double.NaN;
     }
 
     private static void CheckWindow(int window)
@@ -66,6 +83,40 @@ public sealed class StintTracker
 
     /// <summary>Mean official time of those laps (laps with no time are skipped); NaN with fewer than 2.</summary>
     public double MeanLapS { get; private set; } = double.NaN;
+
+    /// <summary>DP3: the mean of the valid laps of the last stint of this session that had at least 2; NaN = none.</summary>
+    public double PreviousStintMeanL { get; private set; } = double.NaN;
+
+    /// <summary>PRD v3.1 §6.4: the last <see cref="HistoryStints"/> stint means of this session, oldest first; the stint in
+    /// progress is the newest once it has 2 valid laps.</summary>
+    public StintHistory History
+    {
+        get
+        {
+            var h = StintHistory.None;
+            bool current = _stintValid >= MinStintLaps;
+            int fromDone = Math.Min(_doneCount, current ? HistoryStints - 1 : HistoryStints);
+            int n = 0;
+            for (int k = fromDone; k >= 1; k--)
+                Set(ref h, n++, _done[(_doneHead - k + HistoryStints) % HistoryStints]);
+            if (current) Set(ref h, n++, _stintFuel / _stintValid);
+            h.Count = (byte)n;
+            h.LastIsCurrent = current;
+            return h;
+        }
+    }
+
+    private static void Set(ref StintHistory h, int i, double mean)
+    {
+        float v = (float)mean;
+        switch (i)
+        {
+            case 0: h.S0 = v; break;
+            case 1: h.S1 = v; break;
+            case 2: h.S2 = v; break;
+            default: h.S3 = v; break;
+        }
+    }
 
     /// <summary>Laps (valid or not) completed since the stint started.</summary>
     public int LapsDone { get; private set; }
@@ -112,6 +163,8 @@ public sealed class StintTracker
         LapsDone++;
         if (lap.Reasons != LapReasons.None) return;
 
+        _stintFuel += lap.FuelUsedL;
+        _stintValid++;
         _fuel[_head] = lap.FuelUsedL;
         _time[_head] = lap.TimeS;
         _head = (_head + 1) % MaxWindow;
@@ -121,6 +174,15 @@ public sealed class StintTracker
 
     private void StartStint(int cause, in TelemetryFrame f)
     {
+        if (_stintValid >= MinStintLaps)
+        {
+            PreviousStintMeanL = _stintFuel / _stintValid;
+            _done[_doneHead] = PreviousStintMeanL;
+            _doneHead = (_doneHead + 1) % HistoryStints;
+            if (_doneCount < HistoryStints) _doneCount++;
+        }
+        _stintFuel = 0;
+        _stintValid = 0;
         _stintStart = f.SessionTime;
         _minFuel = f.FuelLevel;
         _head = _count = 0;

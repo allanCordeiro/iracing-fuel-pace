@@ -23,6 +23,7 @@ public sealed class HostRig : IDisposable
     public readonly FakeMonitors Monitors = new();
     public readonly FakeSystem Sys;
     public readonly FakeSourceFactory Sources = new();
+    public readonly FakeWheelButtons Wheel = new();
     public AgentOptions Options;
     public AgentHost Host = null!;
     private readonly List<IpcProbe> _probes = [];
@@ -50,7 +51,7 @@ public sealed class HostRig : IDisposable
 
     public void Start()
     {
-        Host = new AgentHost(Options, Sources, Surface, Ui, Hotkeys, Tray, Monitors, Sys, new FixedMetricsMeasurer(), Clock);
+        Host = new AgentHost(Options, Sources, Surface, Ui, Hotkeys, Tray, Monitors, Sys, new FixedMetricsMeasurer(), Clock, Wheel);
         Host.Start();
         Ui.Drain();
     }

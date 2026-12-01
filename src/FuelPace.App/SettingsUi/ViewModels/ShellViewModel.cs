@@ -29,6 +29,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         var sender = _sender = new AgentSender(connection);
         Capture = new CaptureViewModel(sender);
         Overlay = new OverlayViewModel(sender, ui, scheduler, measurer);
+        Stops = new StopsViewModel(sender, ui, scheduler);
+        Buttons = new ButtonsViewModel(sender, ui, scheduler);
         Profiles = new ProfilesViewModel(sender);
         Diagnostics = new DiagnosticsViewModel(sender, shell);
         _conn.Received += OnReceived;
@@ -37,11 +39,13 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     public CaptureViewModel Capture { get; }
     public OverlayViewModel Overlay { get; }
+    public StopsViewModel Stops { get; }
+    public ButtonsViewModel Buttons { get; }
     public ProfilesViewModel Profiles { get; }
     public DiagnosticsViewModel Diagnostics { get; }
 
     public string Title => WindowTitle;
-    public IReadOnlyList<string> Sections { get; } = ["Captura", "Overlay e cálculo", "Perfis", "Diagnóstico"];
+    public IReadOnlyList<string> Sections { get; } = ["Captura", "Overlay e cálculo", StopsViewModel.Title, ButtonsViewModel.Title, "Perfis", "Diagnóstico"];
     [ObservableProperty] public partial string SelectedSection { get; set; } = "Captura";
 
     [ObservableProperty]
@@ -96,6 +100,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         AgentOnline = false;
         Capture.SetOnline(false);
         Overlay.OnDisconnected();
+        Stops.OnDisconnected();
+        Buttons.OnDisconnected();
         ScheduleReconnect();
     });
 
@@ -111,6 +117,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
                 Message = null;
                 Capture.Apply(s.S);
                 Overlay.Apply(s.S);
+                Stops.Apply(s.S);
+                Buttons.Apply(s.S);
                 Diagnostics.Apply(s.S);
                 Profiles.Refresh();
                 break;
@@ -130,6 +138,14 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
                 break;
             case SettingsApplied a:
                 Overlay.OnSettingsApplied(a);
+                Stops.OnSettingsApplied(a);
+                Buttons.OnSettingsApplied(a);
+                break;
+            case ButtonLearned l:
+                Buttons.OnButtonLearned(l);
+                break;
+            case ButtonLearnTimeout t:
+                Buttons.OnButtonTimeout(t);
                 break;
             case BundleCreated b:
                 Diagnostics.OnBundleCreated(b);
@@ -138,7 +154,11 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
                 ShowFullscreenBanner = true; // the banner says it
                 break;
             case Notice n:
-                if (!Overlay.OnNotice(n)) Message = n.Text;
+                // every page that has an update in flight must take the retry, so no short-circuit
+                bool handled = Overlay.OnNotice(n);
+                handled |= Stops.OnNotice(n);
+                handled |= Buttons.OnNotice(n);
+                if (!handled) Message = n.Text;
                 break;
             case FullscreenChanged f:
                 ShowFullscreenBanner = f.On;

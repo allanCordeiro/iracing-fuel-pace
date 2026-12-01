@@ -10,6 +10,7 @@ namespace FuelPace.Core.Display;
 public static class GlanceViewBuilder
 {
     const int CountCap = 999;
+    const double LapsCap = 999.9;
 
     public static GlanceView Build(in OverlayState s, in GlanceConfig cfg)
     {
@@ -39,28 +40,44 @@ public static class GlanceViewBuilder
             LapProj = F(R2(s.LapProjectionL)), LapLast = F(R2(s.LastLapL)), LapAvg = F(R2(s.MeanL)),
             LapLastInvalid = s.LastLapInvalid, LapAvgFromBaseline = s.MeanFromBaseline, ShowAvg = cfg.ShowAvg,
             Fuel = F(R1(c)),
-            LapsPossible = -1, LapsRemaining = Cap(Ceil(lr)),
+            LapsPossible = float.NaN, LapsRemaining = CeilLaps(lr),
             IsStint = s.IsStintMode, IsEstimate = s.TargetIsEstimate,
             TargetLabel = TargetLabel.None, Target = float.NaN, FeasibleMin = float.NaN,
             MinutesPossible = -1,
             RecValid = (short)s.RecValid, RecTotal = (short)s.RecTotal,
             LastLapTimeS = F(R2(s.LastLapTimeS)), MeanLapTimeS = F(R2(s.MeanLapTimeS)), BaselineLapTimeS = F(R2(s.BaselineLapTimeS)),
+            IsStops = false, BoxIn = float.NaN, Box = BoxLevel.None, PlusOneSave = float.NaN,
         };
 
+        // PRD v3.1 §5: in stops mode the planner's MÉD feeds "dá" (DP3), so "dá" and "box em" agree, and the box lap shows.
+        bool stops = s.Stops.Mode == PlanMode.Stops;
+        double mean = stops && s.Stops.PlanMeanL > 0 ? s.Stops.PlanMeanL : s.MeanL;
+        if (stops)
+        {
+            v.IsStops = true;
+            double box = s.Stops.BoxLapsRemaining;
+            v.BoxIn = CeilLaps(box);
+            v.Box = double.IsNaN(box) || double.IsInfinity(box) ? BoxLevel.None
+                : Math.Round(box, 6) <= cfg.BoxRedLaps ? BoxLevel.Red
+                : Math.Round(box, 6) <= cfg.BoxAmberLaps ? BoxLevel.Amber : BoxLevel.Neutral;
+        }
+
         // Below the reserve with a known mean the fuel gives 0 laps, which says more than "—"; an unknown mean or fuel stays -1.
-        double possible = Math.Floor((c - res) / s.MeanL);
-        if (s.MeanL > 0 && !double.IsNaN(possible) && !double.IsInfinity(possible))
-            v.LapsPossible = (short)Math.Clamp(possible, 0, CountCap);
+        double possible = FloorLaps((c - res) / mean);
+        if (mean > 0 && !double.IsNaN(possible) && !double.IsInfinity(possible))
+            v.LapsPossible = (float)Math.Clamp(possible, 0, LapsCap);
 
         if (s.Recording) v.Pills |= StatusPills.Rec;
         if (s.BopMismatch) v.Pills |= StatusPills.BopMismatch;
         if (s.TargetIsEstimate) v.Pills |= StatusPills.Caution;
+        if (stops && full) v.Pills |= MapPills(s.Stops.Pills);
 
         if (!full)
         {
             // Minutes only where the compact layout shows them: in Full they would only cause redraws.
+            // (the compact panel keeps the whole laps of the v3: the minutes come from them)
             if (v.LapsPossible >= 0 && s.PaceS > 0 && !double.IsInfinity(s.PaceS))
-                v.MinutesPossible = Cap(Math.Round(v.LapsPossible * s.PaceS / 60, MidpointRounding.AwayFromZero));
+                v.MinutesPossible = Cap(Math.Round(Math.Floor(v.LapsPossible) * s.PaceS / 60, MidpointRounding.AwayFromZero));
             return v;
         }
 
@@ -93,6 +110,7 @@ public static class GlanceViewBuilder
                 v.Decision = DecisionKind.Ok;
                 if (!noRef) v.DecisionValue = F(R1(NonNegative((c - res) - lr * refL)));
                 v.TargetLabel = TargetLabel.Ate;
+                if (stops) v.PlusOneSave = F(R2(s.Stops.PlusOneSaveL));
                 break;
             default: // NotFeasible
                 v.Decision = DecisionKind.Pit;
@@ -101,17 +119,30 @@ public static class GlanceViewBuilder
                 v.FeasibleMin = F(R2(lim));
                 break;
         }
-        v.Target = F(a);
+        // Near the pit entry Lr_stint -> 0 and usable/Lr explodes (or goes negative below the reserve): that is no target, it draws "—".
+        double tgt = c - res <= 0 || double.IsNaN(a) || double.IsInfinity(a) || Math.Abs(a) > 99.99 ? double.NaN : a;
+        v.Target = F(tgt);
 
         // F2: whole hundredths, so a half-cent never lands on the wrong side through floating point.
         v.ShowBar = cfg.ShowBar && state is SignalState.Blue or SignalState.Red;
-        if (v.ShowBar && !double.IsNaN(a))
+        if (v.ShowBar && !double.IsNaN(tgt))
         {
             int q = v.BarSteps;
-            v.BarMarkerQ = Step(R2(s.LapProjectionL), a, q);
-            v.BarGhostQ = Step(R2(s.LastLapL), a, q);
+            v.BarMarkerQ = Step(R2(s.LapProjectionL), tgt, q);
+            v.BarGhostQ = Step(R2(s.LastLapL), tgt, q);
         }
         return v;
+    }
+
+    internal static StatusPills MapPills(StopsPills p)
+    {
+        var r = StatusPills.None;
+        if ((p & StopsPills.Window) != 0) r |= StatusPills.Window;
+        if ((p & StopsPills.PitCaution) != 0) r |= StatusPills.PitCaution;
+        if ((p & StopsPills.ExtraStop) != 0) r |= StatusPills.ExtraStop;
+        if ((p & StopsPills.BoxDown) != 0) r |= StatusPills.BoxDown;
+        if ((p & StopsPills.Max) != 0) r |= StatusPills.Max;
+        return r;
     }
 
     static sbyte Step(double value, double center, int q)
@@ -140,8 +171,16 @@ public static class GlanceViewBuilder
 
     static double NonNegative(double x) => x > 0 ? x : 0;
 
-    /// <summary>ceil of L_rest, absorbing floating-point noise (20.0000000001 laps is 20, not 21); -1 for NaN.</summary>
-    static double Ceil(double lr) => double.IsNaN(lr) || double.IsInfinity(lr) ? -1 : Math.Ceiling(Math.Round(lr, 6));
+    /// <summary>PRD v3.1 §3: laps up to 0.1 ("faltam", "box em"), absorbing floating-point noise (31.0000000001 is 31.0, not
+    /// 31.1); NaN or negative = NaN ("—"), capped at 999.9. The decimal path stays exact at the boundary.</summary>
+    static float CeilLaps(double laps) =>
+        double.IsNaN(laps) || double.IsInfinity(laps) || laps < 0 ? float.NaN
+            : (float)Math.Min((double)(Math.Ceiling((decimal)Math.Round(Math.Min(laps, 1e6), 6) * 10) / 10), LapsCap);
+
+    /// <summary>PRD v3.1 §3: laps down to 0.1 ("dá"), with the same noise tolerance (30.999999999999996 is 31.0). NaN stays NaN.</summary>
+    static double FloorLaps(double laps) =>
+        double.IsNaN(laps) || double.IsInfinity(laps) ? laps
+            : (double)(Math.Floor((decimal)Math.Round(Math.Clamp(laps, -1e6, 1e6), 6) * 10) / 10);
 
     static short Cap(double x) => double.IsNaN(x) || x < 0 ? (short)-1 : (short)Math.Min(x, CountCap);
 

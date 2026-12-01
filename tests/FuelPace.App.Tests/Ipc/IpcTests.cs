@@ -1,6 +1,7 @@
 using System.IO.Pipes;
 using System.Text;
 using FuelPace.App.Diagnostics;
+using FuelPace.App.Host;
 using FuelPace.App.Ipc;
 using FuelPace.App.Settings;
 using FuelPace.Core.Capture;
@@ -333,6 +334,8 @@ public sealed class IpcTests
             new ProfileList([new ProfileSummary("a__b", "Car", "Track", 3, 40, "Alta"), new ProfileSummary("c__d", "Car2", "Track2", 0, 0, null)]),
             new Profile("a__b", "{\"x\":1}"), new SettingsApplied(new AppSettings()), new BundleCreated("C:\\x.zip"), new Notice("warn", "t"), new FullscreenChanged(true),
             new SessionChanged(true, "a__b", "Car", "Track", "Race", 100), new SessionChanged(false, null, null, null, null, null), new Error("e"),
+            new LearnButton(OverlayCommand.StintPlus), new ButtonLearned(OverlayCommand.TogglePage, new Guid("6f1d2b61-d5a0-11cf-bfc7-444553540000"), 7),
+            new ButtonLearnTimeout(OverlayCommand.StintAuto),
         ];
         return all.Select(m => new object[] { m });
     }

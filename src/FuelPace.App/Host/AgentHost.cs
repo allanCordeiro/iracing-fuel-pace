@@ -36,6 +36,9 @@ public sealed partial class AgentHost : IDisposable
 {
     public const int HotkeyToggleEdit = 1, HotkeyToggleVisible = 2, HotkeyDebugMark = 3;
 
+    /// <summary>PRD v3.1 §7.2: the page and stint commands.</summary>
+    public const int HotkeyTogglePage = 4, HotkeyStintPlus = 5, HotkeyStintMinus = 6, HotkeyStintAuto = 7;
+
     internal const string FullscreenText =
         "O iRacing está em tela cheia exclusiva: o overlay não aparece por cima do jogo. Use o modo janela sem borda (borderless).";
 
@@ -67,6 +70,7 @@ public sealed partial class AgentHost : IDisposable
     private readonly ITextMeasurer _measurer;
     private readonly TimeProvider _clock;
     private readonly SettingsStore _settingsStore;
+    private readonly IWheelButtons? _wheel;
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ManualResetEventSlim _stop = new(false);
     /// <summary>Cancelled first thing in <see cref="Dispose"/>: an in-flight diagnostic bundle stops (ruling A16).</summary>
@@ -107,12 +111,18 @@ public sealed partial class AgentHost : IDisposable
 
     // Telemetry thread only.
     private bool _sourceEnded;
+    private long _seenPublishes = -1;
+    private int _pageTriggers = -1;
+
+    // PRD v3.1 §7.2: read by the wheel thread, replaced by the UI thread when the bindings change.
+    private volatile CommandRouter _router = new(new Dictionary<OverlayCommand, WheelBinding>());
 
     // UI thread only.
     private bool _userVisible = true, _shown, _hasShown, _hotkeysNotified, _rendered, _inactive, _hasPanel, _fullscreenNotified;
     private int _marks, _redraws, _seenConnections, _chromeW;
     private long _lastHash, _inactiveSince;
     private readonly DrawList _list = new(), _measure = new();
+    private readonly PageController _pages = new();
     private PixelRect _panel;
     private PixelRect? _bounds;
     private MonitorDesc? _monitor;
@@ -125,8 +135,9 @@ public sealed partial class AgentHost : IDisposable
 
     public AgentHost(AgentOptions o, ITelemetrySourceFactory sources, IOverlaySurface surface, IUiDispatcher ui,
         IHotkeyService hotkeys, ITrayIcon tray, IMonitorProvider monitors, ISystemServices sys, ITextMeasurer measurer,
-        TimeProvider clock)
+        TimeProvider clock, IWheelButtons? wheel = null)
     {
+        _wheel = wheel;
         _o = o;
         _sources = sources;
         _surface = surface;
@@ -159,6 +170,10 @@ public sealed partial class AgentHost : IDisposable
     internal OverlayState LastRendered { get; private set; }
     /// <summary>The view the last render built from <see cref="LastRendered"/> (UI thread).</summary>
     internal GlanceView LastRenderedView { get; private set; }
+    /// <summary>The page the last render decided to show (UI thread).</summary>
+    internal OverlayPage LastRenderedPage { get; private set; }
+    /// <summary>The options the panel is drawn with (UI thread).</summary>
+    internal OverlayViewOptions? ViewOptionsInUse => _view;
     internal string LogsDir => Path.Combine(_o.AppDataRoot, "logs");
     internal bool WaitIo(TimeSpan timeout) => _io.WaitIdle(timeout);
     internal void FlushLogs() => _sink?.FlushNow();
@@ -191,6 +206,7 @@ public sealed partial class AgentHost : IDisposable
         _profiles = new ProfileStore(_o.AppDataRoot, _log);
         _io = new BackgroundWorkQueue("FuelPace.IO", _log) { OnError = e => _log.Exception("io", e) };
         _pipeline = new TelemetryPipeline(settings.Strategy, _clock, _profiles, _io, _log, settings.ToGlanceConfig());
+        _pipeline.SetStopsConfig(settings.ToStopsConfig());
         _pipeline.CaptureCompleted += OnCaptureCompleted;
         _pipeline.CaptureLapRecorded += OnCaptureLap;
         _scheduler = new RenderScheduler(_pipeline.Overlay, _ui, Render, _clock);
@@ -200,6 +216,7 @@ public sealed partial class AgentHost : IDisposable
         _checkFullscreen = CheckFullscreen;
         _retrySettings = () => RunUi(() => TryRecoverSettings());
         _connectionChanged = ConnectionChanged;
+        _router = RouterFor(settings);
         _hotkeys.Pressed += OnHotkeyPressed;
         _tray.Command += OnTrayCommand;
         _monitorProvider.Changed += OnMonitorsChanged;
@@ -208,6 +225,7 @@ public sealed partial class AgentHost : IDisposable
 
         _ipc = new IpcServer(_o.PipeName, HandleIpcAsync, _log);
         _ipc.Start();
+        StartWheel();
 
         _redrawTimer = _clock.CreateTimer(_ => _ui.Post(_emitRedraws), null, RedrawPeriod, RedrawPeriod);
         _fullscreenTimer = _clock.CreateTimer(_ =>
@@ -259,6 +277,7 @@ public sealed partial class AgentHost : IDisposable
             {
                 if (!loop.Step() || _sourceEnded) break;
                 if (_recorderWanted != (_recorder is not null)) ApplyRecorder();
+                WatchPageTriggers();
                 _scheduler.Check();
             }
             if (!_sourceEnded)
@@ -275,6 +294,23 @@ public sealed partial class AgentHost : IDisposable
             catch (Exception e) { _log.Exception("telemetry", e); }
             OnDisconnected();
         }
+    }
+
+    /// <summary>
+    /// PRD v3.1 §7.1: the page controller sees pit road, caution and the driver in the car (DP4) only when a render runs,
+    /// and the views (the dirty flag) need not change when they do (a caution start, or a driver swap in the pit box). So a
+    /// change of any of them asks for a render. Once per strategy publish; allocation-free.
+    /// </summary>
+    private void WatchPageTriggers()
+    {
+        long n = _pipeline.Overlay.PublishCount;
+        if (n == _seenPublishes) return;
+        _seenPublishes = n;
+        var stops = _pipeline.Overlay.Read().Stops;
+        int bits = (stops.OnPitRoad ? 1 : 0) | (stops.Caution ? 2 : 0) | (stops.InCar ? 4 : 0);
+        if (bits == _pageTriggers) return;
+        _pageTriggers = bits;
+        _scheduler.InvalidateOptions();
     }
 
     /// <summary>Waits <paramref name="d"/> of the host clock without data, still letting option changes render.</summary>
@@ -457,6 +493,11 @@ public sealed partial class AgentHost : IDisposable
         Register(HotkeyToggleEdit, h.ToggleEdit);
         Register(HotkeyToggleVisible, h.ToggleVisible);
         if (_debugMode) Register(HotkeyDebugMark, h.DebugMark);
+        // PRD v3.1 §7.2: the page and stint commands, reported like the others when one cannot be registered or parsed.
+        Register(HotkeyTogglePage, h.TogglePage);
+        Register(HotkeyStintPlus, h.StintPlus);
+        Register(HotkeyStintMinus, h.StintMinus);
+        Register(HotkeyStintAuto, h.StintAuto);
         _hotkeyFailures = [.. failures];
         if (failures.Count > 0 && !_hotkeysNotified)
         {
@@ -489,8 +530,94 @@ public sealed partial class AgentHost : IDisposable
             case HotkeyToggleEdit: SetEditMode(!_editMode); break;
             case HotkeyToggleVisible: ToggleVisible(); break;
             case HotkeyDebugMark when _debugMode: InsertMark(); break;
+            default: Execute(_router.FromHotkey(id)); break; // PRD v3.1 §7.2: the page and stint commands
         }
     });
+
+    // ---------------------------------------------------------------- PRD v3.1 §7: commands, wheel buttons, page
+
+    private static CommandRouter RouterFor(AppSettings s)
+    {
+        var map = new Dictionary<OverlayCommand, WheelBinding>();
+        foreach (var b in s.WheelButtons) map.TryAdd(b.Command, new WheelBinding(b.Device, b.Button));
+        return new CommandRouter(map);
+    }
+
+    /// <summary>The devices of the bindings, in order, each once: the reader looks for a missing one on its slow fallback.</summary>
+    private void SetBoundDevices(AppSettings s)
+    {
+        if (_wheel is null) return;
+        var devices = new List<Guid>();
+        foreach (var b in s.WheelButtons)
+            if (!devices.Contains(b.Device)) devices.Add(b.Device);
+        try { _wheel.SetBoundDevices(devices); }
+        catch (Exception e) { _log.Exception("input", e); }
+    }
+
+    private void StartWheel()
+    {
+        if (_wheel is null) return;
+        SetBoundDevices(_settings);
+        _wheel.Pressed += OnWheelPressed;
+        try { _wheel.Start(); }
+        catch (Exception e)
+        {
+            // Review Focus 5: no wheel buttons (no DirectInput, say); the hotkeys still work.
+            _log.Text(DiagLevel.Warn, "input", "wheel button reader not started");
+            _log.Exception("input", e);
+        }
+    }
+
+    /// <summary>Joins the reader thread (up to its own timeout): called after the I/O queue drained, and not at a Windows
+    /// session end, where the process exit ends the thread and the budget goes to the capture and the log.</summary>
+    private void StopWheel()
+    {
+        if (_wheel is null || _sessionEnding) return;
+        try { _wheel.Stop(); }
+        catch (Exception e) { _log.Exception("input", e); }
+    }
+
+    /// <summary>The wheel thread: a pending "aprender" takes the press; otherwise a bound button's command runs on the UI
+    /// thread, as a hotkey's does (V31-9).</summary>
+    private void OnWheelPressed(Guid device, int button)
+    {
+        if (_stopping || TryCompleteLearn(device, button)) return;
+        var c = _router.FromWheel(device, button);
+        if (c == OverlayCommand.None) return;
+        OnUi(() =>
+        {
+            _log.Text(DiagLevel.Info, "input", "wheel button: " + c);
+            Execute(c);
+        });
+    }
+
+    /// <summary>UI thread. DP5: ±1 / auto are requests the next strategy run takes; the page is UI state.</summary>
+    private void Execute(OverlayCommand c)
+    {
+        switch (c)
+        {
+            case OverlayCommand.TogglePage:
+                if (_editMode) break; // page 1 is what edit mode places: the hidden page state must not flip
+                _pages.Toggle();
+                _scheduler.InvalidateOptions();
+                break;
+            case OverlayCommand.StintPlus: _pipeline.RequestStintAdjust(+1); break;
+            case OverlayCommand.StintMinus: _pipeline.RequestStintAdjust(-1); break;
+            case OverlayCommand.StintAuto: _pipeline.RequestStintAuto(); break;
+        }
+    }
+
+    /// <summary>
+    /// DP4: page 2 is drawn normally with the driver in the car (<c>Stops.InCar</c>), also on pit road where the engine is
+    /// INATIVO (no dimming, no auto-hide) and the outlook has numbers; without them (practice, the cool-down) it falls back to the inactive
+    /// page 1 as in v3. Out of the car (garage, spectating, a teammate driving, no sim) everything is the
+    /// inactive page 1, as in v3; edit mode places page 1, whose chrome it is.
+    /// </summary>
+    private OverlayPage PageFor(in OverlayState state) =>
+        _pages.Page == OverlayPage.Race && !_editMode && state.Stops.InCar
+        && (state.State != SignalState.Inactive || (state.Stops.OnPitRoad && state.Stops.Outlook.Available))
+            ? OverlayPage.Race
+            : OverlayPage.Stint;
 
     private void OnTrayCommand(TrayCommand c) => OnUi(() =>
     {
@@ -643,6 +770,8 @@ public sealed partial class AgentHost : IDisposable
         if (next.Strategy != prev.Strategy) _pipeline.SetConfig(next.Strategy);
         var glance = next.ToGlanceConfig();
         if (glance != prev.ToGlanceConfig()) _pipeline.SetGlanceConfig(in glance); // the dirty flag of the next ticks
+        var stops = next.ToStopsConfig();
+        if (stops != prev.ToStopsConfig()) _pipeline.SetStopsConfig(stops);
         if (next.StartWithWindows != prev.StartWithWindows)
         {
             try { _sys.SetAutostart(next.StartWithWindows); }
@@ -659,6 +788,11 @@ public sealed partial class AgentHost : IDisposable
         }
         _recorderWanted = debug && next.Debug.RecordTelemetry;
         if (debugChanged || next.Hotkeys != prev.Hotkeys) RegisterHotkeys();
+        if (!next.WheelButtons.SequenceEqual(prev.WheelButtons))
+        {
+            _router = RouterFor(next);
+            SetBoundDevices(next);
+        }
         InvalidateView();
         if (save) EnqueueSave(next);
     }
@@ -753,6 +887,12 @@ public sealed partial class AgentHost : IDisposable
         bool connected = _simConnected;
         var state = connected ? _pipeline.Overlay.Read() : NoSim;
         LastRendered = state;
+        // DP4: only the driver's own pit road and cautions while in the car are triggers (not a teammate's stop).
+        bool inCar = state.Stops.InCar;
+        _pages.Observe(inCar && state.Stops.OnPitRoad, inCar && state.Stops.Caution, s.Stops.AutoPageOnPit,
+            s.Stops.AutoPageOnCaution);
+        var page = PageFor(in state);
+        LastRenderedPage = page;
 
         TimeSpan inactiveFor = TimeSpan.Zero;
         long now = _clock.GetTimestamp();
@@ -768,7 +908,9 @@ public sealed partial class AgentHost : IDisposable
         }
         else _inactive = false;
 
-        bool show = AutoHidePolicy.ShouldShow(_userVisible, s.Overlay.AutoHide, connected, in state, _editMode, inactiveFor);
+        // DP4: page 2 on pit road is not hidden for being inactive.
+        bool show = AutoHidePolicy.ShouldShow(_userVisible, s.Overlay.AutoHide, connected, in state, _editMode,
+            page == OverlayPage.Race ? TimeSpan.Zero : inactiveFor);
         if (show != _shown || !_hasShown)
         {
             _surface.SetVisible(show);
@@ -789,7 +931,10 @@ public sealed partial class AgentHost : IDisposable
         var view = GlanceViewBuilder.Build(in state, in _glance);
         LastRenderedView = view;
         _measureView ??= ViewOptions(s, 1.0, edit: false, dpi: 1.0);
-        GlanceLayout.Build(in view, _measureView, _measurer, _measure);
+        // On page 2 the RaceView is built here from the published state, as the GlanceView is (front notes).
+        var race = page == OverlayPage.Race ? RaceViewBuilder.Build(in state) : default;
+        if (page == OverlayPage.Race) RaceLayout.Build(in race, _measureView, _measurer, _measure);
+        else GlanceLayout.Build(in view, _measureView, _measurer, _measure);
 
         var monitors = _monitors;
         if (monitors.Count > 0)
@@ -804,7 +949,8 @@ public sealed partial class AgentHost : IDisposable
             _view = ViewOptions(s, s.Overlay.Scale, _editMode, dpi);
             _viewDpi = dpi;
         }
-        GlanceLayout.Build(in view, _view, _measurer, _list);
+        if (page == OverlayPage.Race) RaceLayout.Build(in race, _view, _measurer, _list);
+        else GlanceLayout.Build(in view, _view, _measurer, _list);
 
         if (_hasPanel)
         {
@@ -899,6 +1045,8 @@ public sealed partial class AgentHost : IDisposable
         _saveTimer?.Dispose();
         _hotkeys.Pressed -= OnHotkeyPressed;
         _tray.Command -= OnTrayCommand;
+        if (_wheel is not null) _wheel.Pressed -= OnWheelPressed;
+        CancelLearn();
         _monitorProvider.Changed -= OnMonitorsChanged;
         _surface.UserMoved -= OnUserMoved;
         _surface.UserResized -= OnUserResized;
@@ -920,6 +1068,7 @@ public sealed partial class AgentHost : IDisposable
             if (!io.WaitIdle(StopTimeout)) _log.Text(DiagLevel.Error, "app", "I/O queue did not drain in time");
             io.Dispose();
         }
+        StopWheel();
 
         _log.Emit(DiagLevel.Info, AppDiagEvents.Shutdown, SessionTime);
         _log.Text(DiagLevel.Info, "app", "shutdown");

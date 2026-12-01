@@ -40,4 +40,32 @@ public class HotkeyTests
         Assert.True(Hotkey.TryParse(key.ToString(), out var again));
         Assert.Equal(key, again);
     }
+
+    [Theory] // PRD v3.1 §7.2: the four new defaults parse and keep their text
+    [InlineData(HotkeySettings.DefaultTogglePage, 6, 0x50)]
+    [InlineData(HotkeySettings.DefaultStintPlus, 6, 0x26)]
+    [InlineData(HotkeySettings.DefaultStintMinus, 6, 0x28)]
+    [InlineData(HotkeySettings.DefaultStintAuto, 6, 0x30)]
+    [InlineData("ctrl+alt+left", 3, 0x25)]
+    [InlineData("Ctrl+RIGHT", 2, 0x27)]
+    public void Hotkey_defaults_parse(string s, int mods, int vk)
+    {
+        Assert.True(Hotkey.TryParse(s, out var key));
+        Assert.Equal(mods, (int)key.Modifiers);
+        Assert.Equal(vk, key.VirtualKey);
+        Assert.True(Hotkey.TryParse(key.ToString(), out var again));
+        Assert.Equal(key, again);
+    }
+
+    [Fact]
+    public void Arrow_keys_print_by_name_and_the_defaults_are_canonical()
+    {
+        foreach (var d in new[] { HotkeySettings.DefaultTogglePage, HotkeySettings.DefaultStintPlus, HotkeySettings.DefaultStintMinus, HotkeySettings.DefaultStintAuto })
+        {
+            Assert.True(Hotkey.TryParse(d, out var k));
+            Assert.Equal(d, k.ToString());
+        }
+        var n = new HotkeySettings { StintPlus = "Ctrl+Shift+Bogus" }.Normalize();
+        Assert.Equal(HotkeySettings.DefaultStintPlus, n.StintPlus);
+    }
 }
