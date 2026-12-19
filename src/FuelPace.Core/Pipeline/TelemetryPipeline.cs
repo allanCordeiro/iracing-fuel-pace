@@ -77,6 +77,9 @@ public sealed class TelemetryPipeline : ILapSink
     private SignalState _prevRaw, _prevShown;
     private InsightKind _prevInsight;
 
+    /// <summary>The lap whose half-way <see cref="DiagEvent.LapPlan"/> was already logged.</summary>
+    private int _halfLapLogged = -1;
+
     // PRD v3.1 stops mode, telemetry thread only.
     /// <summary>The plan of the last strategy run: a new mode or X resets the shown state's hysteresis.</summary>
     private PlanMode _planMode;
@@ -300,6 +303,7 @@ public sealed class TelemetryPipeline : ILapSink
         _crossed = _hasLapInCar = _refuelled = _outOfCar = false;
         _stopFuel = float.NaN;
         _runSessionState = -1;
+        _halfLapLogged = -1;
     }
 
     /// <summary>PRD v3.1 §4.3, every frame: the line crossings and the refuel of a stop, seen only with the driver in the
@@ -520,6 +524,21 @@ public sealed class TelemetryPipeline : ILapSink
         long versionBefore = Overlay.Version;
         Overlay.Publish(in s, in view, in raceView);
         EmitStrategyDiagnostics(in shownInput, in s, baseline, cfg, versionBefore);
+        if (!input.Inactive) EmitLapPlan(in f, in s, cfg, crossed);
+    }
+
+    /// <summary>Feedback 2026-12-19: twice per lap (the line and half-way), what page 1 counts, so a bundle without debug
+    /// shows the FOLGA and the plan behind it.</summary>
+    private void EmitLapPlan(in TelemetryFrame f, in OverlayState s, StrategyConfig cfg, bool crossed)
+    {
+        bool half = f.LapDistPct >= 0.5f && f.Lap != _halfLapLogged;
+        if (half) _halfLapLogged = f.Lap;
+        if ((!crossed && !half) || !_log.IsEnabled(DiagLevel.Info)) return;
+        // the reference as the panel rounds it, so a blue margin is the FOLGA on screen
+        double refL = Math.Round(FirstKnown(s.LapProjectionL, s.LastLapL, s.MeanL), 2, MidpointRounding.AwayFromZero);
+        ref readonly var o = ref s.Stops.Outlook;
+        _log.Emit(DiagLevel.Info, DiagEvent.LapPlan, f.SessionTime, f.Lap, s.Stops.BoxLap,
+            f.FuelLevel, f.FuelLevel - cfg.ReserveL - s.LapsRemaining * refL, o.LapsToFlag, o.Stops > 0 ? -o.NeedL : o.SpareL);
     }
 
     /// <summary>DP5: hands the pending stint commands to the planner ("auto" first, then the net ±1 asked after it).</summary>

@@ -107,4 +107,11 @@ public record struct GlanceView
 
     /// <summary>The blue complement "+1 v −{d}": L/lap, 2 decimals; NaN = no complement.</summary>
     public float PlusOneSave;
+
+    /// <summary>Feedback 2026-12-19: "FIM: FALTAM {N.N} L", what is missing to the flag when one stop is left (stops mode, blue
+    /// or red), since FOLGA only counts to the box: liters, 1 decimal, rounded up. 0 = no line.</summary>
+    public float EndShortL;
+
+    /// <summary><see cref="EndShortL"/> rests on an estimated lap count (caution): drawn with "~".</summary>
+    public bool EndShortIsEstimate;
 }

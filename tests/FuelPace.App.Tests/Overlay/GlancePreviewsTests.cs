@@ -151,7 +151,7 @@ public sealed class GlancePreviewsTests
 
     // ---- PRD v3.1 V31-12: the three stops-mode previews ----
 
-    static readonly string[] ExpectedV31 = ["p1-stint-azul", "p1-stint-vermelho", "p1-stint-box-vermelho", "p2-prova"];
+    static readonly string[] ExpectedV31 = ["p1-stint-azul", "p1-stint-vermelho", "p1-stint-box-vermelho", "p1-stint-ultima-parada", "p2-prova"];
 
     static GlancePreview GetV31(string name) => GlancePreviews.V31.Single(p => p.Name == name);
 
@@ -181,6 +181,14 @@ public sealed class GlancePreviewsTests
         Assert.Equal((DecisionKind.Ok, 0.3f, 2.38f, 0.05f), (v.Decision, v.DecisionValue, v.Target, v.PlusOneSave));
         var t = V31Texts(p);
         foreach (var s in new[] { "OK", "FOLGA", "0.3", "+1 v −0.05", "98.0", " L · ", "BOX", " em 41.0", "ATÉ", "2.38", "JANELA", "REC 4/9" })
+            Assert.Contains(s, t);
+    }
+
+    [Fact] // feedback 2026-12-19: the Monza numbers, end of lap 77 of 85
+    public void The_last_stop_preview_says_what_is_missing_to_the_flag()
+    {
+        var t = V31Texts(GetV31("p1-stint-ultima-parada"));
+        foreach (var s in new[] { "OK", "FOLGA", "ATÉ O BOX", "1.8", "FIM: FALTAM ", "5.4", "BOX", " em 6.0" })
             Assert.Contains(s, t);
     }
 
@@ -239,7 +247,7 @@ public sealed class GlancePreviewsTests
         try
         {
             int n = GlancePreviews.WriteAllV31(dir);
-            Assert.Equal(4, n);
+            Assert.Equal(ExpectedV31.Length, n);
             var files = Directory.GetFiles(dir).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
             Assert.Equal(ExpectedV31.Select(e => e + ".svg").Order(StringComparer.Ordinal), files);
             foreach (var f in Directory.GetFiles(dir))

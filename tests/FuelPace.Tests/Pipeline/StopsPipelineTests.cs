@@ -1,5 +1,7 @@
 using System.Globalization;
 using FuelPace.Core.Baselines;
+using FuelPace.Core.Diagnostics;
+using FuelPace.Core.Display;
 using FuelPace.Core.Laps;
 using FuelPace.Core.Pipeline;
 using FuelPace.Core.Storage;
@@ -44,10 +46,12 @@ public class StopsPipelineTests
         public readonly List<(TelemetryFrame F, OverlayState S)> Pubs = [];
         long _ticks;
 
-        public Drive(string yaml, StrategyConfig? cfg = null, StopsConfig? stops = null)
+        public readonly List<GlanceView> Views = [];
+
+        public Drive(string yaml, StrategyConfig? cfg = null, StopsConfig? stops = null, DiagLog? log = null)
         {
             Info = SessionInfoParser.Parse(yaml);
-            P = new TelemetryPipeline(cfg ?? new StrategyConfig(), new FixedTimeProvider(T0), null, null);
+            P = new TelemetryPipeline(cfg ?? new StrategyConfig(), new FixedTimeProvider(T0), null, null, log);
             if (stops is not null) P.SetStopsConfig(stops);
             P.OnSessionContext(Info, Profile20(Info));
         }
@@ -61,7 +65,9 @@ public class StopsPipelineTests
                 before?.Invoke(f);
                 bool strategy = _ticks++ % TelemetryPipeline.StrategyEvery == 0;
                 P.Tick(in f);
-                if (strategy) Pubs.Add((f, P.Overlay.Read()));
+                if (!strategy) continue;
+                Pubs.Add((f, P.Overlay.Read()));
+                Views.Add(P.Overlay.ReadView());
             }
         }
 
@@ -428,6 +434,51 @@ public class StopsPipelineTests
         });
         // and race mode came back
         Assert.Equal(PlanMode.Race, d.Pubs[^1].S.Stops.Mode);
+    }
+
+    [Fact] // feedback 2026-12-19: a blue FOLGA to the box while the flag is out of reach
+    public void Before_the_last_stop_page_one_says_what_is_missing_to_the_flag()
+    {
+        var log = new DiagLog(DiagLevel.Info, 1 << 16);
+        var d = new Drive(TimeRaceYaml(1300), log: log);
+        d.Run(Sim().TimeRace(1300).PitRoad(30, 0.9, 1).PitRoad(31, 0, 0.15).Refuel(30, 0.95, 70).Run(33, endPct: 0.5));
+
+        int shown = 0;
+        for (int i = 0; i < d.Pubs.Count; i++)
+        {
+            var (f, s) = d.Pubs[i];
+            var v = d.Views[i];
+            bool last = s.Stops.Mode == PlanMode.Stops && s.Stops.Outlook.Stops == 1 && v.Mode == GlanceMode.Full;
+            if (!last) { Assert.Equal(0f, v.EndShortL); continue; }
+            double need = s.Stops.Outlook.LapsToFlag * s.Stops.PlanMeanL - (f.FuelLevel - 0.5);
+            Assert.InRange(v.EndShortL, need - 1e-3, need + 0.1 + 1e-3);
+            shown++;
+        }
+        Assert.True(shown > 100, $"shown {shown} times");
+        Assert.Equal(0f, d.Views[^1].EndShortL); // refuelled, race mode again
+
+        // the log of a release build has the plan at the line and at half lap
+        var buf = new DiagRecord[1 << 16];
+        int n = log.DrainRecords(buf);
+        var plans = buf.Take(n).Where(r => r.Event == DiagEvent.LapPlan).ToList();
+        for (int lap = 5; lap <= 29; lap++)
+        {
+            var two = plans.Where(r => r.I0 == lap).ToList();
+            Assert.Equal(2, two.Count);
+            foreach (var r in two)
+            {
+                var (f, s) = d.Pubs.Single(x => x.F.SessionTime == r.SessionTime);
+                Assert.Equal(DiagLevel.Info, r.Level);
+                Assert.Equal(s.Stops.BoxLap, r.I1);
+                Assert.Equal(f.FuelLevel, r.A, 6);
+                double refL = Math.Round(double.IsNaN(s.LapProjectionL) ? s.LastLapL : s.LapProjectionL, 2);
+                Assert.Equal(f.FuelLevel - 0.5 - s.LapsRemaining * refL, r.B, 6);
+                Assert.Equal(s.Stops.Outlook.LapsToFlag, r.C, 6);
+                Assert.Equal(-s.Stops.Outlook.NeedL, r.D, 6);
+            }
+        }
+        Assert.Equal(-1, plans[^1].I1); // race mode: no box lap
+        Assert.True(plans[^1].D > 0);
     }
 
     // ---- StintTracker: the previous stint's mean (DP3) and the last four stints (§6.4)

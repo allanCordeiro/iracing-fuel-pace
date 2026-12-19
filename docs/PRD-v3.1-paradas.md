@@ -121,6 +121,8 @@ No modo com paradas:
 | Elemento | Conteúdo |
 |---|---|
 | F1 | mesmos estados e regras da v3 (AZUL `OK FOLGA`, VERMELHO `ECONOMIZE`), calculados com `L_rest = Lr_stint` |
+| F1, rótulo no AZUL *(Allan, 2026-12-19)* | `FOLGA` / `ATÉ O BOX`, em duas linhas: a folga é até a volta de box, não até a bandeirada. No modo corrida continua `FOLGA` |
+| Linha `FIM: FALTAM {N.N} L` *(Allan, 2026-12-19)* | embaixo do F4, em âmbar, no AZUL e no VERMELHO, quando falta **uma** parada (`P = 1`): o `Need` (§4.2) arredondado para cima a 0,1; `~` sob amarela |
 | F1, complemento no AZUL (novo) | `+1 v −{d}`: quanto baixar por volta para esticar o stint uma volta. `d = ref − (C − res) / (Lr_stint + 1)`, com 2 casas. Só aparece se `(C − res) / (Lr_stint + 1) ≥ limite_factível` |
 | F2 | igual à v3, com o centro no `ALVO` do stint |
 | F4 | `{COMB} L · [BOX] em {N.N}` e `ATÉ/ALVO {A}` à direita, sempre a 12 px, sem `dá` *(decisão do Allan, 2026-11-30; §3)*. O chip `[BOX]` ocupa o lugar de `faltam` |

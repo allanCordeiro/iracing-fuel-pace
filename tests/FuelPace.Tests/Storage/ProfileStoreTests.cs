@@ -571,6 +571,21 @@ public class ProfileStoreTests : IDisposable
         Assert.Equal(38.5, (double)json["pitLossSec"]!);
     }
 
+    [Fact] // feedback 2026-12-19: builds before the fix could save the pit stall as the entry
+    public void A_pit_entry_learned_by_the_old_rule_is_dropped_and_the_rest_kept()
+    {
+        var store = new ProfileStore(_root);
+        var doc = SampleDoc();
+        doc.PitEntryPct = 0.0389; doc.PitLossSec = 41.9; doc.RefuelRateLps = 2.7;
+        store.Save(doc);
+        var back = store.Load("ligierjsp320", "zolder alt")!;
+        Assert.Null(back.PitEntryPct);
+        Assert.Equal((41.9, 2.7), (back.PitLossSec, back.RefuelRateLps));
+        // learned again by the new rule: it stays
+        store.UpdateLearned(SampleKey, P(0.98, null));
+        Assert.Equal(0.98, store.Load("ligierjsp320", "zolder alt")!.PitEntryPct);
+    }
+
     [Fact]
     public void UpdateLearned_without_a_profile_saves_nothing_and_returns_null()
     {

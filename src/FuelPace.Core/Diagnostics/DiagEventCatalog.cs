@@ -35,6 +35,7 @@ public static class DiagEventCatalog
         Register(DiagEvent.ProfileQuarantined, new DiagEventInfo("ProfileQuarantined", "storage", "captures", "validLaps", null, null, null, null));
         Register(DiagEvent.PerfMinute, new DiagEventInfo("PerfMinute", "perf", "gen0Delta", "publishes", "tickP99Us", "tickMaxUs", "workingSetMB", "droppedDiag"));
         Register(DiagEvent.UserMark, new DiagEventInfo("UserMark", "user", "markNumber", null, null, null, null, null));
+        Register(DiagEvent.LapPlan, new DiagEventInfo("LapPlan", "strategy", "lap", "boxLap", "fuelL", "marginL", "lapsToFlag", "flagMarginL"));
     }
 
     public static DiagEventInfo Get(DiagEvent e) =>

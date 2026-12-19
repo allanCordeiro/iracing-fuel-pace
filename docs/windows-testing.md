@@ -66,6 +66,8 @@ Numa prova em que o tanque não chega ao fim (endurance, ou qualquer prova com p
 **Página 1 · Stint** (no modo com paradas):
 - O alvo (`ALVO`/`ATÉ`) é o do stint: chegar à **volta de box** planejada, não à bandeirada. O bloco nunca mostra `PIT` nesse modo.
 - Última linha: `98.0 L · [BOX] em 41.0`: o chip `BOX` e quantas voltas faltam até o box. O chip é neutro, fica **âmbar** com 3 voltas ou menos e **vermelho** (`BOX esta volta`) com 1 ou menos.
+- No azul o bloco diz `FOLGA ATÉ O BOX`: é o que sobra no tanque **na volta de box**, não na bandeirada.
+- Quando falta só uma parada, aparece embaixo, em âmbar, `FIM: FALTAM 5.4 L`: o combustível que ainda falta para chegar ao fim. Enquanto essa linha estiver na tela, você precisa parar.
 - No azul, à direita do bloco, `+1 v −0.05`: quanto baixar por volta para esticar o stint em uma volta.
 - A volta de box é escolhida no primeiro cruzamento da linha depois de reabastecer e fica fixa durante o stint. **Ctrl+Shift+↑** (+1 volta) e **Ctrl+Shift+↓** (−1 volta) ajustam; **Ctrl+Shift+0** volta ao automático. Um `+1` que não fecha é recusado e aparece a pílula `MÁX`. Se você gastar mais do que podia, a volta de box cai sozinha e aparece `BOX ↓`.
 - Pílulas novas: `JANELA` (a janela de pit está aberta), `PIT? AMARELA` (amarela com a janela aberta) e `+1 PARADA` (parar na volta escolhida acrescenta uma parada).

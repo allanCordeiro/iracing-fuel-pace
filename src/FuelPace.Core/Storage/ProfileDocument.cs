@@ -23,6 +23,14 @@ public sealed class ProfileDocument
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? PitEntryPct { get; set; }
 
+    /// <summary>Feedback 2026-12-19: the learning rule behind <see cref="PitEntryPct"/>. Values saved without it may be the pit
+    /// stall (see <see cref="CurrentPitEntryRule"/>) and are dropped on load.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PitEntryRule { get; set; }
+
+    /// <summary>2: the car must have been driven onto pit road, not placed there.</summary>
+    public const int CurrentPitEntryRule = 2;
+
     /// <summary>PRD v3.1 §9: mean (in-lap + out-lap) − 2 × mean lap time over the recorded stops, s; null = not learned.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? PitLossSec { get; set; }

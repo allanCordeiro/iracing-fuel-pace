@@ -151,7 +151,11 @@ public sealed class ProfileStore
             var state = TryLoad(path, out var doc);
             if (state == LoadResult.Missing && createFrom is not null) doc = ProfileDocument.CreateFor(createFrom);
             else if (state != LoadResult.Loaded) return null;
-            if (learned.EntryPct is { } e) doc!.PitEntryPct = e;
+            if (learned.EntryPct is { } e)
+            {
+                doc!.PitEntryPct = e;
+                doc.PitEntryRule = ProfileDocument.CurrentPitEntryRule;
+            }
             if (learned.LossSec is { } l) doc!.PitLossSec = l;
             if (learned.LaneLossSec is { } ln) doc!.PitLaneLossSec = ln;
             if (learned.ServiceSec is { } sv) doc!.PitServiceSec = sv;
@@ -196,6 +200,7 @@ public sealed class ProfileStore
                 ?? throw new JsonException("document is null");
             Validate(loaded);
             DropOffTrackReason(loaded, path);
+            DropOldPitEntry(loaded, path);
             doc = loaded;
             _log.Text(DiagLevel.Debug, "storage", "loaded " + Path.GetFileName(path));
             return LoadResult.Loaded;
@@ -232,6 +237,17 @@ public sealed class ProfileStore
         ProfileOperations.RecomputeBaseline(doc, DateTimeOffset.UtcNow);
         _log.Text(DiagLevel.Info, "storage",
             $"{Path.GetFileName(path)}: dropped the old offtrack reason from {changed} lap(s); baseline now {doc.Baseline?.ValidLaps ?? 0} valid lap(s)");
+    }
+
+    /// <summary>Feedback 2026-12-19: an entry saved before <see cref="ProfileDocument.CurrentPitEntryRule"/> may be the pit
+    /// stall. Dropped (the planner uses the line until the next stop teaches it again); the next save persists it.</summary>
+    private void DropOldPitEntry(ProfileDocument doc, string path)
+    {
+        if (doc.PitEntryPct is not { } old || doc.PitEntryRule >= ProfileDocument.CurrentPitEntryRule) return;
+        doc.PitEntryPct = null;
+        doc.PitEntryRule = null;
+        _log.Text(DiagLevel.Info, "storage", string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{Path.GetFileName(path)}: dropped the pit entry {old:F4} learned by an older build; the next stop learns it again"));
     }
 
     /// <summary><c>required</c> only checks presence; a <c>null</c> where the code dereferences is corruption too.</summary>

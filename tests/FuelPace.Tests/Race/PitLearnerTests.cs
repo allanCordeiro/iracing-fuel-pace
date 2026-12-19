@@ -231,7 +231,7 @@ public class PitLearnerTests
         double? e = null, loss = null;
         var f = new TelemetryFrame { SessionTime = 1, LapCompleted = 5, LapDistPct = 0.5f, IsOnTrack = true };
         l.Update(in f, double.NaN);
-        f.SessionTime = 1.5; f.LapDistPct = 0.93f; l.Update(in f, double.NaN);
+        for (int i = 1; i <= 5; i++) { f.LapDistPct = 0.5f + 0.086f * i; f.SessionTime = 1 + 0.1 * i; l.Update(in f, double.NaN); } // to 0.93
         f.SessionTime = 2; f.LapDistPct = 0.97f; f.OnPitRoad = true; f.PlayerCarInPitStall = true;
         l.Update(in f, double.NaN);
         Assert.True(l.TryTake(out var got));
@@ -300,6 +300,29 @@ public class PitLearnerTests
         d.Step(); d.Step();
         d.Pit = false; d.Pct = 0.05f; d.Step();
         Assert.Equal(0, d.Takes);
+    }
+
+    [Fact] // feedback 2026-12-19: Monza's stall (3.9 %) was saved as the pit entry
+    public void Getting_in_the_car_in_the_stall_is_not_an_entry()
+    {
+        // out of the car LapDistPct reads 0; OnPitRoad turns on a frame after IsOnTrack, at the stall: a step below the
+        // teleport limit
+        var d = new Drive { OnTrack = false, Pct = 0f };
+        d.Step();
+        d.OnTrack = true; d.Step();
+        d.Teleport = true; d.Pct = 0.0389f; d.Pit = true; d.Stall = true; d.Step();
+        Assert.Equal(0, d.Takes);
+        // the same when the position arrives before the pit road flag
+        d = new Drive { OnTrack = false, Pct = 0f };
+        d.Step();
+        d.OnTrack = true; d.Step();
+        d.Teleport = true; d.Pct = 0.0389f; d.Step();
+        d.Pit = true; d.Stall = true; d.Step();
+        Assert.Equal(0, d.Takes);
+        // the real stop of that session still teaches it
+        d.Stall = false; d.Pit = false; d.Pct = 0.06f; d.Step();
+        d.Pct = 0.96f; d.Step(); d.Pct = 0.98f; d.Pit = true; d.Step();
+        Assert.Equal(0.98, d.Entry!.Value, 5);
     }
 
     [Fact]

@@ -15,6 +15,9 @@ Especificação: [`docs/PRD-v3.1-paradas.md`](docs/PRD-v3.1-paradas.md). Decisõ
 - **Página 1 · Stint:** alvo até a volta de box, `[BOX] em 41.0` na última linha com o chip neutro, âmbar (3 voltas) ou
   vermelho (`BOX esta volta`), e `+1 v −0.05` no azul (quanto economizar para esticar uma volta). Comandos **+1 / −1 volta**
   e **volta de box automática**; pílulas `MÁX`, `BOX ↓`, `JANELA`, `PIT? AMARELA` e `+1 PARADA`.
+- No modo com paradas a folga diz `FOLGA ATÉ O BOX`, e com uma parada restante a página 1 mostra `FIM: FALTAM 5.4 L`: o que
+  ainda falta de combustível para a bandeirada.
+- O log normal registra o plano duas vezes por volta (`LapPlan`): combustível, volta de box, folga e o que falta até o fim.
 - **Página 2 · Prova:** paradas que faltam (`PARADAS 7 (6.6)`), combustível a comprar, economia para tirar uma parada
   (`−1 PARADA 2.19 −8% ✗`, e se vale a pena), janela de pit, quanto pôr na próxima parada (`CHEIO` ou o splash final) e o
   consumo dos últimos stints. Pílula `P2`.
@@ -32,6 +35,10 @@ Especificação: [`docs/PRD-v3.1-paradas.md`](docs/PRD-v3.1-paradas.md). Decisõ
   painel fica sempre em 12 px, com textos mais curtos: `74.0 L·31.0 v·falta 32.0` (no PIT, `falta` vai para a linha de
   baixo). O painel compacto e o inativo continuam com voltas inteiras.
 - O `settings.json` passa para o esquema 3; o arquivo da v3 é migrado sozinho, com uma cópia em `settings.json.bak`.
+
+### Corrigido
+- A entrada do pit podia ser aprendida como a posição do box ao entrar no carro. Um valor salvo por uma versão anterior é
+  descartado e aprendido de novo na próxima parada.
 
 ### Sem mudança
 - As fórmulas do motor de estratégia: o modo com paradas só escolhe quantas voltas o motor considera até o box. Com o modo

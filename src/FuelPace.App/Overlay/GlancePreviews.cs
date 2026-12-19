@@ -106,6 +106,14 @@ public static class GlancePreviews
         var box = Page(SignalState.Blue, 1, N, 140, StopsPills.Window);
         box.FuelL = 3.0;
         box.TargetL = 2.5;
+        // feedback 2026-12-19 (Monza, end of lap 77 of 85): 1.8 L spare at the box on lap 83, 5.4 L short of the flag
+        var last = Page(SignalState.Blue, 5.98, N, 83, StopsPills.Window);
+        last.Recording = false;
+        last.FuelL = 23.85;
+        last.LapProjectionL = last.LastLapL = last.MeanL = last.Stops.PlanMeanL = 3.60;
+        last.FeasibleMinL = 3.48;
+        last.TargetL = 23.35 / 5.98;
+        last.Stops.Outlook = RaceOutlook.None with { Available = true, Stops = 1, LapsToFlag = 8, NeedL = 5.40 };
         var race = new OverlayState
         {
             State = SignalState.NotFeasible, FuelL = 98.0, LapsRemaining = 300, MeanL = 2.37, LapProjectionL = 2.37, LastLapL = 2.37,
@@ -125,7 +133,8 @@ public static class GlancePreviews
         };
         return new(StringComparer.Ordinal)
         {
-            ["p1-stint-azul"] = blue, ["p1-stint-vermelho"] = red, ["p1-stint-box-vermelho"] = box, ["p2-prova"] = race,
+            ["p1-stint-azul"] = blue, ["p1-stint-vermelho"] = red, ["p1-stint-box-vermelho"] = box,
+            ["p1-stint-ultima-parada"] = last, ["p2-prova"] = race,
         };
     }
 
@@ -135,12 +144,14 @@ public static class GlancePreviews
         var blue = GlancePreviews.V31Inputs["p1-stint-azul"];
         var red = GlancePreviews.V31Inputs["p1-stint-vermelho"];
         var box = GlancePreviews.V31Inputs["p1-stint-box-vermelho"];
+        var last = GlancePreviews.V31Inputs["p1-stint-ultima-parada"];
         var race = GlancePreviews.V31Inputs["p2-prova"];
         return
         [
             new("p1-stint-azul", GlanceViewBuilder.Build(in blue, SampleConfig), o),
             new("p1-stint-vermelho", GlanceViewBuilder.Build(in red, SampleConfig), o),
             new("p1-stint-box-vermelho", GlanceViewBuilder.Build(in box, SampleConfig), o),
+            new("p1-stint-ultima-parada", GlanceViewBuilder.Build(in last, SampleConfig), o),
             new("p2-prova", default, o, RaceViewBuilder.Build(in race)),
         ];
     }
@@ -229,7 +240,7 @@ public static class GlancePreviews
     }
 
     /// <summary>Writes the PRD v3.1 previews (<c>p1-stint-azul.svg</c>, <c>p1-stint-vermelho.svg</c>,
-    /// <c>p1-stint-box-vermelho.svg</c>, <c>p2-prova.svg</c>); returns the count.</summary>
+    /// <c>p1-stint-box-vermelho.svg</c>, <c>p1-stint-ultima-parada.svg</c>, <c>p2-prova.svg</c>); returns the count.</summary>
     public static int WriteAllV31(string dir)
     {
         Directory.CreateDirectory(dir);

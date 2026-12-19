@@ -40,7 +40,7 @@ public static class GlanceViewBuilder
             LapProj = F(R2(s.LapProjectionL)), LapLast = F(R2(s.LastLapL)), LapAvg = F(R2(s.MeanL)),
             LapLastInvalid = s.LastLapInvalid, LapAvgFromBaseline = s.MeanFromBaseline, ShowAvg = cfg.ShowAvg,
             Fuel = F(R1(c)),
-            LapsPossible = float.NaN, LapsRemaining = CeilLaps(lr),
+            LapsPossible = float.NaN, LapsRemaining = CeilTenth(lr),
             IsStint = s.IsStintMode, IsEstimate = s.TargetIsEstimate,
             TargetLabel = TargetLabel.None, Target = float.NaN, FeasibleMin = float.NaN,
             MinutesPossible = -1,
@@ -56,7 +56,7 @@ public static class GlanceViewBuilder
         {
             v.IsStops = true;
             double box = s.Stops.BoxLapsRemaining;
-            v.BoxIn = CeilLaps(box);
+            v.BoxIn = CeilTenth(box);
             v.Box = double.IsNaN(box) || double.IsInfinity(box) ? BoxLevel.None
                 : Math.Round(box, 6) <= cfg.BoxRedLaps ? BoxLevel.Red
                 : Math.Round(box, 6) <= cfg.BoxAmberLaps ? BoxLevel.Amber : BoxLevel.Neutral;
@@ -119,6 +119,13 @@ public static class GlanceViewBuilder
                 v.FeasibleMin = F(R2(lim));
                 break;
         }
+        // Feedback 2026-12-19: in stops mode the block counts to the box; with one stop left, what is missing to the flag too.
+        ref readonly var o = ref s.Stops.Outlook;
+        if (stops && state is (SignalState.Blue or SignalState.Red) && o.Available && o.Stops == 1 && o.NeedL > 0)
+        {
+            v.EndShortL = CeilTenth(o.NeedL);
+            v.EndShortIsEstimate = o.IsEstimate;
+        }
         // Near the pit entry Lr_stint -> 0 and usable/Lr explodes (or goes negative below the reserve): that is no target, it draws "—".
         double tgt = c - res <= 0 || double.IsNaN(a) || double.IsInfinity(a) || Math.Abs(a) > 99.99 ? double.NaN : a;
         v.Target = F(tgt);
@@ -171,9 +178,9 @@ public static class GlanceViewBuilder
 
     static double NonNegative(double x) => x > 0 ? x : 0;
 
-    /// <summary>PRD v3.1 §3: laps up to 0.1 ("faltam", "box em"), absorbing floating-point noise (31.0000000001 is 31.0, not
+    /// <summary>PRD v3.1 §3: up to 0.1 (laps "faltam" and "box em", liters "FIM: FALTAM"), absorbing floating-point noise (31.0000000001 is 31.0, not
     /// 31.1); NaN or negative = NaN ("—"), capped at 999.9. The decimal path stays exact at the boundary.</summary>
-    static float CeilLaps(double laps) =>
+    static float CeilTenth(double laps) =>
         double.IsNaN(laps) || double.IsInfinity(laps) || laps < 0 ? float.NaN
             : (float)Math.Min((double)(Math.Ceiling((decimal)Math.Round(Math.Min(laps, 1e6), 6) * 10) / 10), LapsCap);
 

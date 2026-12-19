@@ -28,6 +28,11 @@ public sealed class PitLearner
     /// <summary>A step of LapDistPct larger than this between two frames is a teleport (reset), not driving.</summary>
     private const float JumpPct = 0.1f;
 
+    /// <summary>Feedback 2026-12-19: how far (laps) the car must be driven off pit road, since it was last placed, before pit
+    /// road turning on is an entry. Getting in the car, LapDistPct goes from 0 to the stall and can slip under
+    /// <see cref="JumpPct"/>; more than one such step can never be a placement.</summary>
+    private const float MinDrivenPct = JumpPct;
+
     private enum Phase { Idle, InPitLane, WaitOutLap }
 
     /// <summary>Fuel steps smaller than this (L) are noise, not a refuel.</summary>
@@ -37,7 +42,7 @@ public sealed class PitLearner
     private const double MinRefuelL = 1, MinRefuelS = 1;
 
     private bool _hasPrev, _prevOnPitRoad, _prevOnTrack;
-    private float _prevPct, _prevFuel;
+    private float _prevPct, _prevFuel, _drivenPct;
     private double _prevTime;
     private int _prevLapCompleted;
     private double _lapStartTime = double.NaN; // SessionTime of the last line crossing seen
@@ -73,6 +78,8 @@ public sealed class PitLearner
         bool jumped = _hasPrev && WrapDelta(f.LapDistPct, _prevPct) > JumpPct;
         bool moved = f.PlayerCarTowTime > 0 || jumped || !f.IsOnTrack;
         if (moved) { _phase = Phase.Idle; _lapStartTime = double.NaN; } // the lap in progress is not a clean in-lap
+        if (moved) _drivenPct = 0;
+        else if (_hasPrev && !f.OnPitRoad && !_prevOnPitRoad && _drivenPct <= MinDrivenPct) _drivenPct += WrapDelta(f.LapDistPct, _prevPct);
         Stall(in f, moved);
 
         if (_phase != Phase.Idle)
@@ -82,7 +89,7 @@ public sealed class PitLearner
             // pit road turned on again before the out-lap ended: not a clean stop
             else if (_phase == Phase.WaitOutLap && f.OnPitRoad && !_prevOnPitRoad) _phase = Phase.Idle;
         }
-        else if (_hasPrev && f.OnPitRoad && !_prevOnPitRoad && _prevOnTrack && !moved)
+        else if (_hasPrev && f.OnPitRoad && !_prevOnPitRoad && _prevOnTrack && !moved && _drivenPct > MinDrivenPct)
         {
             Enter(in f, lapMeanS);
         }
@@ -209,7 +216,7 @@ public sealed class PitLearner
     public void Reset()
     {
         _hasPrev = _prevOnPitRoad = _prevOnTrack = false;
-        _prevPct = 0;
+        _prevPct = _drivenPct = 0;
         _prevLapCompleted = 0;
         _lapStartTime = double.NaN;
         _phase = Phase.Idle;

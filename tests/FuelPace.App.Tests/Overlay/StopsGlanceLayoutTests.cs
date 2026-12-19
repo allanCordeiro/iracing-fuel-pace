@@ -148,6 +148,43 @@ public sealed class StopsGlanceLayoutTests
         Assert.True(Has(Build(StopsRed()), "−2%"));
     }
 
+    [Fact] // feedback 2026-12-19: FOLGA read as "to the flag"
+    public void Folga_says_it_counts_to_the_box_in_stops_mode_only()
+    {
+        var d = Build(StopsBlue());
+        var a = Text(d, "FOLGA");
+        var b = Text(d, "ATÉ O BOX");
+        Assert.Equal(a.X, b.X, 0.01);
+        Assert.True(a.BaselineY < b.BaselineY);
+        var block = d.Commands.ToArray().First(x => x.Kind == CommandKind.FillRoundedRect && x.Color == Rgba.From(47, 128, 237, 0.28)).Rect;
+        Assert.True(a.BaselineY - a.SizePx >= block.Y && b.BaselineY < block.Y + block.H);
+        Assert.True(b.X + Width("ATÉ O BOX", b) < Text(d, "0.3").X);
+        Assert.False(Has(Build(GlanceLayoutTests.Blue()), "ATÉ O BOX"));
+        Assert.False(Has(Build(StopsRed()), "ATÉ O BOX"));
+    }
+
+    [Fact]
+    public void Missing_to_the_flag_is_a_line_of_its_own_under_the_row()
+    {
+        foreach (var plain in new[] { StopsBlue(), StopsRed() })
+        {
+            var before = Build(plain);
+            var v = plain; v.EndShortL = 5.7f;
+            var d = Build(v);
+            var label = Text(d, "FIM: FALTAM ");
+            var n = Text(d, "5.7");
+            Assert.True(Has(d, " L"));
+            Assert.Equal(label.X + Width("FIM: FALTAM ", label), n.X, 0.01);
+            Assert.True(label.BaselineY > Text(d, "BOX").BaselineY + 10);
+            var panel = d.Commands[0].Rect;
+            Assert.True(panel.H > before.Commands[0].Rect.H);
+            Assert.True(label.BaselineY < panel.Y + panel.H - 4);
+            Assert.DoesNotContain(Texts(before), t => t.Text.StartsWith("FIM"));
+            v.EndShortIsEstimate = true;
+            Assert.True(Has(Build(v), "~5.7"));
+        }
+    }
+
     [Fact]
     public void Complement_does_not_collide_with_the_widest_folga()
     {
@@ -200,6 +237,7 @@ public sealed class StopsGlanceLayoutTests
     {
         var v = StopsBlue();
         v.Fuel = 999.9f; v.BoxIn = 99.9f; v.IsEstimate = true; v.DecisionValue = 99.9f; v.PlusOneSave = 0.99f;
+        v.EndShortL = 999.9f; v.EndShortIsEstimate = true;
         foreach (var level in new[] { BoxLevel.Neutral, BoxLevel.Amber, BoxLevel.Red })
         {
             v.Box = level;
@@ -256,7 +294,7 @@ public sealed class StopsGlanceLayoutTests
     {
         var blue = StopsBlue();
         blue.Pills = StatusPills.Rec | StatusPills.Window | StatusPills.PitCaution | StatusPills.ExtraStop | StatusPills.BoxDown | StatusPills.Max;
-        blue.RecValid = 4; blue.RecTotal = 9;
+        blue.RecValid = 4; blue.RecTotal = 9; blue.EndShortL = 5.7f;
         var red = StopsRed(); red.Box = BoxLevel.Red;
         var amber = StopsBlue(); amber.Box = BoxLevel.Amber;
         var o = Opts();

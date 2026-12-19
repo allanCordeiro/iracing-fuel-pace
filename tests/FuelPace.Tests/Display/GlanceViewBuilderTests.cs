@@ -507,6 +507,45 @@ public class GlanceViewBuilderTests
         Assert.Equal(41.1f, v.LapsPossible); // (98.0 − 0.5) / 2.37 = 41.139 with the planner's MÉD
     }
 
+    /// <summary>Feedback 2026-12-19 (Monza, end of lap 77 of 85): FOLGA to the box on lap 83, 5.7 L short of the flag.</summary>
+    static OverlayState LastStop(int stops = 1, double needL = 5.63)
+    {
+        var s = St(SignalState.Blue, fuel: 23.85, lr: 5.98, proj: 3.60, last: 3.60, mean: 3.59, target: 23.35 / 5.98, lim: 3.48);
+        s.Stops = new StopsState
+        {
+            Mode = PlanMode.Stops, PlanMeanL = 3.59, BoxLapsRemaining = 5.98, PlusOneSaveL = double.NaN, BoxLap = 83,
+            Outlook = RaceOutlook.None with { Available = true, Stops = stops, NeedL = needL, LapsToFlag = 8 },
+        };
+        return s;
+    }
+
+    [Theory]
+    [InlineData(SignalState.Blue)]
+    [InlineData(SignalState.Red)]
+    public void The_last_stop_shows_what_is_missing_to_the_flag(SignalState state)
+    {
+        var s = LastStop();
+        s.State = state;
+        var v = Build(s);
+        Assert.Equal(5.7f, v.EndShortL); // 5.63 up to 0.1
+        Assert.False(v.EndShortIsEstimate);
+        s.Stops.Outlook.IsEstimate = true;
+        Assert.True(Build(s).EndShortIsEstimate);
+    }
+
+    [Fact]
+    public void Missing_to_the_flag_only_shows_with_one_stop_left_in_stops_mode()
+    {
+        Assert.Equal(0f, Build(LastStop(stops: 2)).EndShortL);
+        Assert.Equal(0f, Build(LastStop(stops: 0, needL: 0)).EndShortL);
+        var unknown = LastStop(); unknown.Stops.Outlook.Available = false;
+        Assert.Equal(0f, Build(unknown).EndShortL);
+        var race = LastStop(); race.Stops.Mode = PlanMode.Race;
+        Assert.Equal(0f, Build(race).EndShortL);
+        var inactive = LastStop(); inactive.State = SignalState.Inactive;
+        Assert.Equal(0f, Build(inactive).EndShortL);
+    }
+
     [Fact]
     public void Stops_dá_uses_the_planner_mean_not_the_engine_one()
     {

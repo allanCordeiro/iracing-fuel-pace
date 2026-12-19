@@ -48,6 +48,9 @@ public static class GlanceLayout
     // PRD v3.1 §5: the BOX chip of the F4 row (stops mode) and the "+1 v −d" complement of the blue block
     const float ChipPadH = 4, ChipPadV = 2, ChipRadius = 3, ChipSpacing = 0.04f, PlusOneFont = 13;
 
+    // Feedback 2026-12-19, stops mode: "FOLGA / ATÉ O BOX" on two lines, and the "FIM: FALTAM N.N L" line under the F4 row
+    const float ToBoxFont = 10, ToBoxLineGap = 2, EndFont = 15;
+
     // compact
     const float CompactFuelFont = 21, CompactUnitFont = 11, CompactAutonomyFont = 13, CompactUnitGap = 4;
 
@@ -101,7 +104,8 @@ public static class GlanceLayout
             bool full = v.Mode == GlanceMode.Full, inactive = v.Mode == GlanceMode.Inactive;
             // PRD v3 §5.2: the bar exists only in the blue and red states (no reachable target to centre it on in PIT)
             bool bar = full && v.ShowBar && (v.Decision is DecisionKind.Economize or DecisionKind.Ok);
-            bool pace = !inactive && _o.ShowPaceLine, twoLine = full && v.TargetLabel == TargetLabel.PitMin;
+            bool pace = !inactive && _o.ShowPaceLine, twoLine = full && v.TargetLabel == TargetLabel.PitMin,
+                end = full && v.EndShortL > 0;
             if (inactive) _op *= 0.5;
 
             // Panel height (1x)
@@ -111,6 +115,7 @@ public static class GlanceLayout
                 h += BlockH;
                 if (bar) h += Gap + BarH;
                 h += Gap + SupportFont + Gap + DividerH + DividerGap + AutonomyH;
+                if (end) h += Gap + EndFont;
                 if (twoLine) h += Gap + AutonomyH; // PIT: the second F4 line uses the height the missing bar frees
             }
             else
@@ -146,6 +151,12 @@ public static class GlanceLayout
                 top += (DividerH + DividerGap) * k;
                 Autonomy(in v, top);
                 top += AutonomyH * k;
+                if (end)
+                {
+                    top += Gap * k;
+                    EndShort(in v, top);
+                    top += EndFont * k;
+                }
                 if (twoLine) top += (Gap + AutonomyH) * k;
             }
             else
@@ -196,7 +207,16 @@ public static class GlanceLayout
             // PRD v3 §5.1: without a value the block shows only the word and "—"
             bool known = !float.IsNaN(v.DecisionValue);
             string label = known ? GlanceTheme.DecisionLabel(v.Decision) : "";
-            if (label.Length > 0)
+            if (label.Length > 0 && v.IsStops && v.Decision == DecisionKind.Ok)
+            {
+                // the spare fuel is at the box lap, not at the flag: the label says so, on two lines to leave room for "+1 v"
+                const string toBox = "ATÉ O BOX";
+                float off = (ToBoxFont + ToBoxLineGap) / 2 * k;
+                float w1 = T(label, FontRole.Label, 600, ToBoxFont, DecisionLabelSpacing, false, pal.Ink, x, Centred(FontRole.Label, ToBoxFont, cy - off));
+                float w2 = T(toBox, FontRole.Label, 600, ToBoxFont, DecisionLabelSpacing, false, pal.Ink, x, Centred(FontRole.Label, ToBoxFont, cy + off));
+                x += Math.Max(w1, w2) + BlockGap * k;
+            }
+            else if (label.Length > 0)
                 x += T(label, FontRole.Label, 600, DecisionLabelFont, DecisionLabelSpacing, false, pal.Ink, x,
                     Centred(FontRole.Label, DecisionLabelFont, cy)) + BlockGap * k;
 
@@ -397,6 +417,18 @@ public static class GlanceLayout
             }
             if (pit)
                 T(rest[line2..nr], FontRole.Value, 400, AutonomyFont, 0, false, GlanceTheme.Secondary, xl, bl + (AutonomyH + Gap) * k);
+        }
+
+        /// <summary>Feedback 2026-12-19: <c>FIM: FALTAM 5.7 L</c>, in the amber of the BOX chip, with one stop left.</summary>
+        readonly void EndShort(in GlanceView v, float top)
+        {
+            float k = _k, bl = top + Asc(FontRole.ValueBold, EndFont), x = _x0 + RowInset * k;
+            Span<char> buf = stackalloc char[16];
+            int n = v.EndShortIsEstimate ? Cat(buf, 0, "~") : 0;
+            n += NumberFormat.Fixed(v.EndShortL, 1, buf[n..]);
+            x += T("FIM: FALTAM ", FontRole.BodyBold, 700, EndFont, 0, false, GlanceTheme.BoxAmberBg, x, bl);
+            x += T(buf[..n], FontRole.ValueBold, 700, EndFont, 0, false, GlanceTheme.BoxAmberBg, x, bl);
+            T(" L", FontRole.BodyBold, 700, EndFont, 0, false, GlanceTheme.BoxAmberBg, x, bl);
         }
 
         /// <summary>Width of the BOX chip at <paramref name="size"/> (1x px).</summary>

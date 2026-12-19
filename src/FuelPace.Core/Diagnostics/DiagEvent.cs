@@ -30,4 +30,7 @@ public enum DiagEvent : ushort
     ProfileQuarantined,
     PerfMinute,
     UserMark,
+    /// <summary>Feedback 2026-12-19: what page 1 counts, at the line and at half lap: the fuel, the margin to its target (the
+    /// box lap, or the flag with boxLap -1) and the margin to the flag. Info, so a release build's bundle has it.</summary>
+    LapPlan,
 }
