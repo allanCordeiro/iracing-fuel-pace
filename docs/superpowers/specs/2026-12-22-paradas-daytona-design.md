@@ -50,8 +50,10 @@ Ele leu o número menor (`FIM: FALTAM 3.2`), pôs 2 L e ficou sem combustível n
 
 ### D1. Limite factível pela corrida (engine, vale também no modo corrida)
 
-`feasible = min(baseline.Mean × (1 − s), baseline.Min, stintMean × (1 − s))`. O terceiro termo só entra com
-**≥ 3 voltas válidas no stint atual** (`StrategyInput.StintLapsDone`, `StintMeanL`). Ele só afrouxa o limite, nunca
+`feasible = min(baseline.Mean × (1 − s), baseline.Min, raceMean × (1 − s))`. `raceMean` é a média do stint atual
+com **≥ 3 voltas válidas** (o `StintTracker` ainda não expõe a contagem de válidas, só `LapsDone`; expor). Senão, é a
+média do stint anterior desta prova (`PreviousStintMeanL`), para o limite não voltar ao do treino nas 3 primeiras voltas
+de cada stint. Sem nenhum dos dois, fica de fora. O terceiro termo só afrouxa o limite, nunca
 aperta (decisão do Claude: aumentar o limite por causa de um stint com tráfego seria uma mudança de comportamento que
 ninguém pediu). Sem baseline continua `NoBaseline`.
 
