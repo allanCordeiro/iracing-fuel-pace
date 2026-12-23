@@ -46,6 +46,10 @@ public sealed class StintPlanner
     /// <summary>DP7: how long the MÁX pill stays, in session seconds.</summary>
     public const double MaxPillS = 2;
 
+    /// <summary>D3: the goal of one stop less drops at the crossing a lap after it went out of reach; a crossing is seen
+    /// up to this much past the line, so the next one may be a hair less than a lap later.</summary>
+    private const double GoalLineSlackLaps = 0.1;
+
     /// <summary>The last <see cref="Update"/> changed the plan for a reason the driver should see at once: the mode, a
     /// ±1 or auto, the line fixing X after a refuelled stop, a line moving an automatic X (D2), X gone by, or V31-7's drop. The provisional out-lap value is
     /// not one (the pipeline then keeps the shown state's hysteresis, the anti-flicker rule).</summary>
@@ -248,7 +252,7 @@ public sealed class StintPlanner
         }
 
         double c1 = (usable + (stops - 1) * p.UsableTankL) / lr;
-        if (StopsMath.Round2(c1) >= StopsMath.Round2(p.FeasibleMinL))
+        if (StopsMath.Round2(c1) >= StopsMath.Round2(p.FeasibleMinL) && BoxLapReaches(in p, c1, stops - 1))
         {
             _minusOne = true;
             _goalDropPending = false;
@@ -268,7 +272,8 @@ public sealed class StintPlanner
             _goalDropPending = true;
             _goalDropSince = pos;
         }
-        if (pos - _goalDropSince < 1 - StopsMath.Epsilon)
+        // decided at the crossings, which are seen a little after the line and not by the same amount every lap
+        if (pos - _goalDropSince < 1 - GoalLineSlackLaps)
         {
             _goal = stops - 1;
             _minusOneFuel = double.IsNaN(p.FeasibleMinL) ? c1 : Math.Max(c1, p.FeasibleMinL);
@@ -279,15 +284,36 @@ public sealed class StintPlanner
         return true;
     }
 
+    /// <summary>D3: the goal needs a whole box lap with both sides within the limit: the window lap for P − 1 stops (the
+    /// lap after the last one c covers) with this stint's target feasible, or the last lap c covers with the
+    /// <paramref name="after"/> full tanks over the laps after it feasible (the Daytona replay, 2026-12-22: ALVO_{P−1} alone
+    /// kept a goal no box lap could reach).</summary>
+    private static bool BoxLapReaches(in PlannerInput p, double c, int after)
+    {
+        double left = (p.FuelL - p.ReserveL) / c - (PitEntry(in p) - p.LapDistPct);
+        int down = Math.Max(MinBoxLap(in p), p.Lap + StopsMath.Floor(left)), up = p.Lap + StopsMath.Ceil(left);
+        if (up > down && !PastTheFlag(in p, LapsToBox(in p, up)) && Feasible(in p, up)) return true;
+        double rest = p.LapsToFlag - LapsToBox(in p, down);
+        return rest <= 0 || StopsMath.Round2(after * p.UsableTankL / rest) >= StopsMath.Round2(p.FeasibleMinL);
+    }
+
     /// <summary>D3: c, the L/lap X is chosen with.</summary>
     private double PlanFuel(in PlannerInput p) => _minusOne ? _minusOneFuel : p.PlanMeanL;
 
-    /// <summary>§4.3: the largest X the tank covers at the plan's c (D3), X = LapAtual + floor(dá − (pit entry − LapDistPct)).</summary>
+    /// <summary>§4.3: the largest X the tank covers at the plan's c (D3), X = LapAtual + floor(dá − (pit entry − LapDistPct)).
+    /// With the goal P − 1 the box goes to the window opening for P − 1 stops, the lap after (ceil), when that lap is
+    /// feasible and before the flag: boxing a fraction of a lap early leaves fuel the full tank cannot keep, and the goal
+    /// would be lost (the Daytona replay, 2026-12-22).</summary>
     private void SetAuto(in PlannerInput p)
     {
-        double da = (p.FuelL - p.ReserveL) / PlanFuel(in p);
-        int min = MinBoxLap(in p);
-        _x = Math.Max(min, p.Lap + StopsMath.Floor(da - (PitEntry(in p) - p.LapDistPct)));
+        double da = (p.FuelL - p.ReserveL) / PlanFuel(in p), left = da - (PitEntry(in p) - p.LapDistPct);
+        int x = p.Lap + StopsMath.Floor(left);
+        if (_minusOne)
+        {
+            int up = p.Lap + StopsMath.Ceil(left);
+            if (up > x && !PastTheFlag(in p, LapsToBox(in p, up)) && Feasible(in p, up)) x = up;
+        }
+        _x = Math.Max(MinBoxLap(in p), x);
         _manual = false;
     }
 

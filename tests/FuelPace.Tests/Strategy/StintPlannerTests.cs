@@ -507,6 +507,51 @@ public class StintPlannerTests
         Assert.Equal(2.63, s.PlanMeanL); // MÉD is still MÉD
     }
 
+    [Fact] // the Daytona replay, lap 9: the tank covers 8.957 laps at c, the box on lap 17 needs 8.959
+    public void One_stop_less_boxes_at_the_window_opening_when_feasible()
+    {
+        // c = (22.6 + 45.5) / 26.99 = 2.5232; 22.6 / c − 0.9587 = 7.998: the floor would box on lap 16, a lap of fuel
+        // the full tank cannot keep, and the goal is gone. The window for P − 1 opens on lap 17 (the outlook's ceil),
+        // whose target 22.6 / 8.9587 = 2.5227 is feasible.
+        var p = new StintPlanner();
+        var before = Daytona(8, 0, 25.7, 27.99, 2.4722);
+        before.PitEntryPct = 0.9587;
+        Run(p, before);
+        var line = DaytonaLine(9, 23.1, 26.99, 2.4722);
+        line.PitEntryPct = 0.9587;
+        var s = Run(p, line);
+        Assert.Equal(1, s.GoalStops);
+        Assert.Equal(17, s.BoxLap);
+        Assert.Equal(8.9587, s.BoxLapsRemaining, 9);
+
+        // at the start of the stint the window lap (18: 35.54 / 15 = 2.37) is not feasible: the last lap c covers, 17
+        Assert.Equal(17, DaytonaInStops(lim: 2.4722).State.BoxLap);
+    }
+
+    [Fact] // the Daytona replay, lap 13: ALVO_{P−1} is still within the limit, but no whole box lap keeps both stints in it
+    public void A_goal_no_box_lap_can_reach_drops()
+    {
+        var p = new StintPlanner();
+        PlannerInput At9(PlannerInput i) { i.PitEntryPct = 0.9587; return i; }
+        Run(p, At9(Daytona(8, 0, 25.7, 27.99, 2.4722)));
+        Assert.Equal(1, Run(p, At9(DaytonaLine(9, 23.1, 26.99, 2.4722))).GoalStops); // X 17
+
+        // Lap 13 on 12.3 L, 23 to go: c = (11.8 + 45.5) / 23 = 2.49 ≥ 2.47, but the window lap 17 asks 11.8 / 4.96 = 2.38
+        // and boxing on 16 leaves 19.04 laps for 45.5 L = 2.39: the goal is out of reach, held for a lap.
+        // The line is seen a little after it, not always by the same amount (13.02, then 14.01): still one lap.
+        var line13 = At9(DaytonaLine(13, 12.3, 23, 2.4722));
+        line13.LapDistPct = 0.02;
+        var s = Run(p, line13);
+        Assert.Equal(1, s.GoalStops);
+        // Lap 14 on 9.7 L, 22 to go: still out of reach (2.32 on lap 17, 2.39 after lap 16): the goal drops
+        var line14 = At9(DaytonaLine(14, 9.7, 22, 2.4722));
+        line14.LapDistPct = 0.01;
+        s = Run(p, line14);
+        Assert.Equal(2, s.GoalStops);
+        Assert.Equal(14 + (int)Math.Floor(9.2 / 2.63 - 0.9587), s.BoxLap); // 16, on MÉD
+        Assert.True(s.Pills.HasFlag(StopsPills.BoxDown));
+    }
+
     [Fact]
     public void Full_stops_when_one_less_is_not_feasible()
     {
@@ -560,8 +605,9 @@ public class StintPlannerTests
     {
         var (p, _) = DaytonaInStops(lim: 2.4722);
         Assert.Equal(1, Run(p, DaytonaLine(5, 30, 31, 2.4722)).GoalStops); // out of reach: pending
-        Assert.Equal(1, Run(p, DaytonaLine(6, 30, 30, 2.4722)).GoalStops); // (29.5 + 45.5) / 30 = 2.50: back in reach
-        var s = Run(p, DaytonaLine(7, 27.6, 29, 2.4722)); // (27.1 + 45.5) / 29 = 2.503: still in reach
+        // (31 + 45.5) / 30 = 2.55, and boxing on lap 17 leaves 18 laps for 45.5 L (2.53): back in reach
+        Assert.Equal(1, Run(p, DaytonaLine(6, 31.5, 30, 2.4722)).GoalStops);
+        var s = Run(p, DaytonaLine(7, 29, 29, 2.4722)); // (28.5 + 45.5) / 29 = 2.55, lap 17 again: still in reach
         Assert.Equal(1, s.GoalStops);
         Assert.False(s.Pills.HasFlag(StopsPills.BoxDown));
     }

@@ -83,6 +83,15 @@ public class StopsPipelineTests
     static int AutoBoxLap(in TelemetryFrame f, double meanL, double reserveL = 0.5) =>
         f.Lap + (int)Math.Floor((f.FuelLevel - reserveL) / meanL - (1 - f.LapDistPct) + 1e-9);
 
+    /// <summary>The automatic X at the plan's c (D3): the last lap c covers, or with the goal P − 1 the lap after it (the
+    /// window opening for P − 1 stops) when that one is feasible.</summary>
+    static void AssertAutoBoxLap(in TelemetryFrame f, in StopsState s)
+    {
+        int floor = AutoBoxLap(f, s.PlanFuelL);
+        if (s.BoxLap == floor) return;
+        Assert.True(s.Outlook.MinusOneIsGoal && s.BoxLap == floor + 1, $"X {s.BoxLap}, automatic {floor} (goal {s.GoalStops})");
+    }
+
     /// <summary>A 4 h race: 2.4 L/lap for ten laps, then 2.75 (the fixed X becomes infeasible: V31-7), and a stop with
     /// 85 L at the end of lap 34 (pit road from 34 · 0.90 to 35 · 0.15).</summary>
     static IEnumerable<TelemetryFrame> LongRace(int laps = 40) =>
@@ -104,7 +113,7 @@ public class StopsPipelineTests
         // One full lap later: stops mode, X automatic, and no PIT from the very first publication (V31-5).
         var entry = d.First((f, s) => s.Stops.Mode == PlanMode.Stops);
         Assert.InRange(Pos(entry.F), 2.0, 2.02);
-        Assert.Equal(AutoBoxLap(entry.F, entry.S.Stops.PlanFuelL), entry.S.Stops.BoxLap);
+        AssertAutoBoxLap(entry.F, entry.S.Stops);
         Assert.Equal(entry.S.Stops.BoxLapsRemaining, entry.S.LapsRemaining, 9); // the engine got L_rest = Lr_stint
         Assert.NotEqual(SignalState.NotFeasible, entry.S.State);
 
@@ -127,7 +136,7 @@ public class StopsPipelineTests
         // could go PIT (V31-7's mid-lap drop, BOX ↓, is covered by the planner's unit tests).
         var earlier = d.First((f, s) => Pos(f) > Pos(entry.F) && f.Lap < 34 && s.Stops.BoxLap < entry.S.Stops.BoxLap);
         Assert.False(earlier.S.Stops.BoxLapManual);
-        Assert.Equal(AutoBoxLap(earlier.F, earlier.S.Stops.PlanFuelL), earlier.S.Stops.BoxLap);
+        AssertAutoBoxLap(earlier.F, earlier.S.Stops);
 
         // DP4: on pit road the page 2 keeps the Lr of the last run outside INATIVO and the fuel of the moment.
         var lastOnTrack = d.Where((f, s) => !f.OnPitRoad && f.Lap == 34).Last();
@@ -147,7 +156,7 @@ public class StopsPipelineTests
 
         // The first crossing after the refuelled stop chooses X again, with the previous stint's mean (DP3).
         var line = d.First((f, s) => f.Lap == 36);
-        Assert.Equal(AutoBoxLap(line.F, line.S.Stops.PlanFuelL), line.S.Stops.BoxLap);
+        AssertAutoBoxLap(line.F, line.S.Stops);
         Assert.False(line.S.Stops.BoxLapManual);
         Assert.Equal(1, line.S.Stops.Outlook.Stints.Count);
         Assert.False(line.S.Stops.Outlook.Stints.LastIsCurrent);
@@ -157,7 +166,7 @@ public class StopsPipelineTests
         foreach (var lap in d.Where((f, s) => Pos(f) > Pos(line.F)).GroupBy(x => x.F.Lap))
         {
             var first = lap.First();
-            Assert.Equal(AutoBoxLap(first.F, first.S.Stops.PlanFuelL), first.S.Stops.BoxLap);
+            AssertAutoBoxLap(first.F, first.S.Stops);
             Assert.All(lap, x => Assert.Equal(first.S.Stops.BoxLap, x.S.Stops.BoxLap));
         }
 
@@ -230,7 +239,7 @@ public class StopsPipelineTests
         Assert.All(outLap, x => Assert.NotEqual(oldX, x.S.Stops.BoxLap)); // the old X does not survive the out-lap
         var line = d.First((f, s) => f.Lap == 42);
         Assert.Equal(PlanMode.Stops, line.S.Stops.Mode);
-        Assert.Equal(AutoBoxLap(line.F, line.S.Stops.PlanFuelL), line.S.Stops.BoxLap);
+        AssertAutoBoxLap(line.F, line.S.Stops);
         Assert.InRange(line.S.Stops.BoxLap, 80, 84);
         Assert.Equal(2.4, line.S.Stops.PlanMeanL, 3); // DP3: the stint I drove before the swap
         Assert.All(d.Where((f, s) => Pos(f) > Pos(line.F)), x => Assert.Equal(line.S.Stops.BoxLap, x.S.Stops.BoxLap));
@@ -323,7 +332,7 @@ public class StopsPipelineTests
         var entry = d.First((f, s) => s.Stops.Mode == PlanMode.Stops);
         Assert.InRange(Pos(entry.F), 5.0, 5.02); // a full lap after the switch to auto
         Assert.False(entry.S.Stops.BoxLapManual);
-        Assert.Equal(AutoBoxLap(entry.F, entry.S.Stops.PlanFuelL), entry.S.Stops.BoxLap);
+        AssertAutoBoxLap(entry.F, entry.S.Stops);
     }
 
     [Fact] // §5 pills
@@ -412,7 +421,7 @@ public class StopsPipelineTests
         {
             var first = lap.First();
             Assert.False(first.S.Stops.BoxLapManual);
-            Assert.Equal(AutoBoxLap(first.F, first.S.Stops.PlanFuelL), first.S.Stops.BoxLap);
+            AssertAutoBoxLap(first.F, first.S.Stops);
             Assert.All(lap, x => Assert.Equal(first.S.Stops.BoxLap, x.S.Stops.BoxLap));
         }
     }
