@@ -104,7 +104,7 @@ public class StopsPipelineTests
         // One full lap later: stops mode, X automatic, and no PIT from the very first publication (V31-5).
         var entry = d.First((f, s) => s.Stops.Mode == PlanMode.Stops);
         Assert.InRange(Pos(entry.F), 2.0, 2.02);
-        Assert.Equal(AutoBoxLap(entry.F, entry.S.Stops.PlanMeanL), entry.S.Stops.BoxLap);
+        Assert.Equal(AutoBoxLap(entry.F, entry.S.Stops.PlanFuelL), entry.S.Stops.BoxLap);
         Assert.Equal(entry.S.Stops.BoxLapsRemaining, entry.S.LapsRemaining, 9); // the engine got L_rest = Lr_stint
         Assert.NotEqual(SignalState.NotFeasible, entry.S.State);
 
@@ -127,7 +127,7 @@ public class StopsPipelineTests
         // could go PIT (V31-7's mid-lap drop, BOX ↓, is covered by the planner's unit tests).
         var earlier = d.First((f, s) => Pos(f) > Pos(entry.F) && f.Lap < 34 && s.Stops.BoxLap < entry.S.Stops.BoxLap);
         Assert.False(earlier.S.Stops.BoxLapManual);
-        Assert.Equal(AutoBoxLap(earlier.F, earlier.S.Stops.PlanMeanL), earlier.S.Stops.BoxLap);
+        Assert.Equal(AutoBoxLap(earlier.F, earlier.S.Stops.PlanFuelL), earlier.S.Stops.BoxLap);
 
         // DP4: on pit road the page 2 keeps the Lr of the last run outside INATIVO and the fuel of the moment.
         var lastOnTrack = d.Where((f, s) => !f.OnPitRoad && f.Lap == 34).Last();
@@ -147,7 +147,7 @@ public class StopsPipelineTests
 
         // The first crossing after the refuelled stop chooses X again, with the previous stint's mean (DP3).
         var line = d.First((f, s) => f.Lap == 36);
-        Assert.Equal(AutoBoxLap(line.F, line.S.Stops.PlanMeanL), line.S.Stops.BoxLap);
+        Assert.Equal(AutoBoxLap(line.F, line.S.Stops.PlanFuelL), line.S.Stops.BoxLap);
         Assert.False(line.S.Stops.BoxLapManual);
         Assert.Equal(1, line.S.Stops.Outlook.Stints.Count);
         Assert.False(line.S.Stops.Outlook.Stints.LastIsCurrent);
@@ -157,7 +157,7 @@ public class StopsPipelineTests
         foreach (var lap in d.Where((f, s) => Pos(f) > Pos(line.F)).GroupBy(x => x.F.Lap))
         {
             var first = lap.First();
-            Assert.Equal(AutoBoxLap(first.F, first.S.Stops.PlanMeanL), first.S.Stops.BoxLap);
+            Assert.Equal(AutoBoxLap(first.F, first.S.Stops.PlanFuelL), first.S.Stops.BoxLap);
             Assert.All(lap, x => Assert.Equal(first.S.Stops.BoxLap, x.S.Stops.BoxLap));
         }
 
@@ -230,7 +230,7 @@ public class StopsPipelineTests
         Assert.All(outLap, x => Assert.NotEqual(oldX, x.S.Stops.BoxLap)); // the old X does not survive the out-lap
         var line = d.First((f, s) => f.Lap == 42);
         Assert.Equal(PlanMode.Stops, line.S.Stops.Mode);
-        Assert.Equal(AutoBoxLap(line.F, line.S.Stops.PlanMeanL), line.S.Stops.BoxLap);
+        Assert.Equal(AutoBoxLap(line.F, line.S.Stops.PlanFuelL), line.S.Stops.BoxLap);
         Assert.InRange(line.S.Stops.BoxLap, 80, 84);
         Assert.Equal(2.4, line.S.Stops.PlanMeanL, 3); // DP3: the stint I drove before the swap
         Assert.All(d.Where((f, s) => Pos(f) > Pos(line.F)), x => Assert.Equal(line.S.Stops.BoxLap, x.S.Stops.BoxLap));
@@ -323,7 +323,7 @@ public class StopsPipelineTests
         var entry = d.First((f, s) => s.Stops.Mode == PlanMode.Stops);
         Assert.InRange(Pos(entry.F), 5.0, 5.02); // a full lap after the switch to auto
         Assert.False(entry.S.Stops.BoxLapManual);
-        Assert.Equal(AutoBoxLap(entry.F, entry.S.Stops.PlanMeanL), entry.S.Stops.BoxLap);
+        Assert.Equal(AutoBoxLap(entry.F, entry.S.Stops.PlanFuelL), entry.S.Stops.BoxLap);
     }
 
     [Fact] // §5 pills
@@ -404,11 +404,17 @@ public class StopsPipelineTests
         var before = d.Where((f, s) => f.Lap == 15 && f.LapDistPct < 0.85).Last().S.Stops;
         Assert.Equal(PlanMode.Stops, before.Mode);
         Assert.Contains(d.Pubs, x => x.F.OnPitRoad);
-        Assert.All(d.Where((f, s) => Pos(f) > 15.5), x =>
+        Assert.All(d.Where((f, s) => Pos(f) > 15.5), x => Assert.Equal(PlanMode.Stops, x.S.Stops.Mode));
+        // On pit road (INATIVO, its line crossing included) X does not move …
+        Assert.All(d.Where((f, s) => f.OnPitRoad), x => Assert.Equal(before.BoxLap, x.S.Stops.BoxLap));
+        // … and after it an automatic X is the automatic value at each crossing (D2), with no refuel resetting anything
+        foreach (var lap in d.Where((f, s) => Pos(f) > 16.15 && !f.OnPitRoad).GroupBy(x => x.F.Lap).Skip(1))
         {
-            Assert.Equal(PlanMode.Stops, x.S.Stops.Mode);
-            Assert.Equal(before.BoxLap, x.S.Stops.BoxLap);
-        });
+            var first = lap.First();
+            Assert.False(first.S.Stops.BoxLapManual);
+            Assert.Equal(AutoBoxLap(first.F, first.S.Stops.PlanFuelL), first.S.Stops.BoxLap);
+            Assert.All(lap, x => Assert.Equal(first.S.Stops.BoxLap, x.S.Stops.BoxLap));
+        }
     }
 
     [Fact] // fix round 1 (the user's decision): in the last stint "box em" never exceeds "faltam"

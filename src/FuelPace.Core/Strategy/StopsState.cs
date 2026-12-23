@@ -70,6 +70,14 @@ public struct StopsState
     /// <summary>The box lap X (§4.3); -1 = none.</summary>
     public int BoxLap;
 
+    /// <summary>Feedback 2026-12-22 (D3): the stops the plan makes, P or P − 1 (one stop less when its burn is feasible);
+    /// -1 = unknown (race mode, no laps to the flag).</summary>
+    public int GoalStops;
+
+    /// <summary>Feedback 2026-12-22 (D3): the plan's L/lap c, the one X is chosen with: ALVO_{P−1} with the goal P − 1,
+    /// else MÉD. NaN in race mode.</summary>
+    public double PlanFuelL;
+
     /// <summary>X was moved by ±1 (§7.2) rather than chosen automatically.</summary>
     public bool BoxLapManual;
 
@@ -87,6 +95,6 @@ public struct StopsState
     public static StopsState None => new()
     {
         Mode = PlanMode.Race, PlanMeanL = double.NaN, BoxLapsRemaining = double.NaN, PlusOneSaveL = double.NaN,
-        BoxLap = -1, Outlook = RaceOutlook.None,
+        BoxLap = -1, GoalStops = -1, PlanFuelL = double.NaN, Outlook = RaceOutlook.None,
     };
 }

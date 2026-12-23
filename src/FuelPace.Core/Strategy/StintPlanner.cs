@@ -63,6 +63,11 @@ public sealed class StintPlanner
     private double _pendingSince;
     private int _cmdDelta;
     private bool _cmdAuto;
+    /// <summary>D3: the goal is P − 1 (<see cref="_minusOneFuel"/> is its c); the goal in stops (-1 = unknown); the lap
+    /// position where ALVO_{P−1} first fell below the limit (the goal drops one full lap later).</summary>
+    private bool _minusOne, _goalDropPending;
+    private int _goal = -1;
+    private double _minusOneFuel = double.NaN, _goalDropSince;
 
     /// <summary>New session or connection: race mode, no X, no pending command.</summary>
     public void Reset()
@@ -113,6 +118,9 @@ public sealed class StintPlanner
 
         if (p.CrossedLine) _boxDown = false; // DP7: BOX ↓ lasts until the next line crossing
         if (!p.RefuelledThisStop) _outLapManual = false; // the stop's out-lap is over
+        // D3: the goal is decided where an automatic X can be chosen: on entering, at the crossings and with the commands.
+        bool goalDropped = (entered || (!p.Inactive && (p.CrossedLine || p.RefuelledThisStop || p.RaceStart || auto
+            || LapsToBox(in p, _x) <= 0))) && UpdateGoal(in p);
         bool moved = entered;
         if (entered) SetAuto(in p);
         if (!p.Inactive)
@@ -135,7 +143,9 @@ public sealed class StintPlanner
                 // Feedback 2026-12-22 (D2): an automatic X follows the fuel at every crossing; a new plan only if it moved.
                 int before = _x;
                 SetAuto(in p);
-                if (_x != before) moved = NewPlan = true;
+                if (_x != before || goalDropped) moved = NewPlan = true;
+                // D3: the goal of one stop less fell: X is back on MÉD, BOX ↓ until the next crossing
+                if (goalDropped) _boxDown = true;
             }
             if (auto)
             {
@@ -155,6 +165,8 @@ public sealed class StintPlanner
         s.Mode = PlanMode.Stops;
         s.BoxLap = _x;
         s.BoxLapManual = _manual;
+        s.GoalStops = _goal;
+        s.PlanFuelL = PlanFuel(in p);
         double lr = Math.Max(0, LapsToBox(in p, _x));
         s.BoxLapsRemaining = Capped(in p, lr);
         s.PlusOneSaveL = PlusOneSave(in p, lr);
@@ -216,12 +228,64 @@ public sealed class StintPlanner
         _x = -1;
         _manual = _boxDown = _outLapManual = false;
         _maxUntil = double.NegativeInfinity;
+        _minusOne = _goalDropPending = false;
+        _goal = -1;
+        _minusOneFuel = double.NaN;
     }
 
-    /// <summary>§4.3: the largest X the tank covers, X = LapAtual + floor(dá − (pit entry − LapDistPct)).</summary>
+    /// <summary>D3: the goal P − 1 when ALVO_{P−1} = (usable + (P − 1) × U) / Lr is within the feasible limit (P ≥ 2, Lr
+    /// known), else P. Once taken it holds for one full lap below the limit (the lap position rule of
+    /// <see cref="UpdateMode"/>, checked at the decision points), with c at the limit meanwhile. True when it dropped.</summary>
+    private bool UpdateGoal(in PlannerInput p)
+    {
+        double usable = p.FuelL - p.ReserveL, lr = p.LapsToFlag;
+        int stops = lr > 0 ? StopsFor(usable, lr, p.PlanMeanL, p.UsableTankL) : -1;
+        if (stops < 2)
+        {
+            _minusOne = _goalDropPending = false;
+            _goal = stops;
+            return false;
+        }
+
+        double c1 = (usable + (stops - 1) * p.UsableTankL) / lr;
+        if (StopsMath.Round2(c1) >= StopsMath.Round2(p.FeasibleMinL))
+        {
+            _minusOne = true;
+            _goalDropPending = false;
+            _goal = stops - 1;
+            _minusOneFuel = c1;
+            return false;
+        }
+        if (!_minusOne)
+        {
+            _goal = stops;
+            return false;
+        }
+
+        double pos = p.Lap + p.LapDistPct;
+        if (!_goalDropPending || pos < _goalDropSince)
+        {
+            _goalDropPending = true;
+            _goalDropSince = pos;
+        }
+        if (pos - _goalDropSince < 1 - StopsMath.Epsilon)
+        {
+            _goal = stops - 1;
+            _minusOneFuel = double.IsNaN(p.FeasibleMinL) ? c1 : Math.Max(c1, p.FeasibleMinL);
+            return false;
+        }
+        _minusOne = _goalDropPending = false;
+        _goal = stops;
+        return true;
+    }
+
+    /// <summary>D3: c, the L/lap X is chosen with.</summary>
+    private double PlanFuel(in PlannerInput p) => _minusOne ? _minusOneFuel : p.PlanMeanL;
+
+    /// <summary>§4.3: the largest X the tank covers at the plan's c (D3), X = LapAtual + floor(dá − (pit entry − LapDistPct)).</summary>
     private void SetAuto(in PlannerInput p)
     {
-        double da = (p.FuelL - p.ReserveL) / p.PlanMeanL;
+        double da = (p.FuelL - p.ReserveL) / PlanFuel(in p);
         int min = MinBoxLap(in p);
         _x = Math.Max(min, p.Lap + StopsMath.Floor(da - (PitEntry(in p) - p.LapDistPct)));
         _manual = false;
@@ -284,6 +348,10 @@ public sealed class StintPlanner
         if (double.IsNaN(p.RefL) || !(StopsMath.Round2(next) >= StopsMath.Round2(p.FeasibleMinL))) return double.NaN;
         return Math.Max(0, p.RefL - next);
     }
+
+    /// <summary>PRD v3.1 §6.1: P, the fewest stops to the flag: ceil(max(0, Lr × MÉD − usable) / U).</summary>
+    public static int StopsFor(double usable, double lapsToFlag, double meanL, double usableTank) =>
+        StopsMath.Ceil(Math.Max(0, lapsToFlag * meanL - usable) / usableTank);
 
     /// <summary>§4.3: Lr_stint = (X − LapAtual) + (pit entry − LapDistPct); the pit entry is the line until it is learned
     /// (<paramref name="pitEntryPct"/> NaN or outside (0, 1]). Negative once X went by.</summary>

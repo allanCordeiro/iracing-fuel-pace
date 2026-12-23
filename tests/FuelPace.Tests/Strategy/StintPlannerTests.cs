@@ -458,6 +458,126 @@ public class StintPlannerTests
         Assert.False(s.BoxLapManual);
     }
 
+    // ---- Feedback 2026-12-22 (D3): one stop less when its burn is feasible ----
+
+    /// <summary>Daytona at (lap, pct) with C liters and Lr to the flag: res 0.5, U 45.5, MÉD = ref = 2.63, the line as the
+    /// pit entry, the flag out of reach (NOT FEASIBLE), the shown state blue.</summary>
+    static PlannerInput Daytona(int lap, double pct, double fuelL, double lapsToFlag, double lim) => new()
+    {
+        SessionTime = 1000 + (lap + pct) * 100,
+        FuelL = fuelL, ReserveL = 0.5, LapDistPct = pct, PlanMeanL = 2.63, FeasibleMinL = lim, UsableTankL = 45.5,
+        PitEntryPct = double.NaN, RefL = 2.63, Lap = lap, LapsToFlag = lapsToFlag,
+        FlagRawState = SignalState.NotFeasible, ShownState = SignalState.Blue,
+        Enabled = true,
+    };
+
+    static PlannerInput DaytonaLine(int lap, double fuelL, double lapsToFlag, double lim)
+    {
+        var i = Daytona(lap, 0, fuelL, lapsToFlag, lim);
+        i.CrossedLine = true;
+        return i;
+    }
+
+    /// <summary>One lap of NOT FEASIBLE from lap 3; stops mode entered at lap 4 on 36.04 L with 32 laps to the flag.</summary>
+    static (StintPlanner Planner, StopsState State) DaytonaInStops(double lim)
+    {
+        var p = new StintPlanner();
+        Assert.Equal(PlanMode.Race, Run(p, Daytona(3, 0, 38.67, 33, lim)).Mode);
+        var s = Run(p, DaytonaLine(4, 36.04, 32, lim));
+        Assert.Equal(PlanMode.Stops, s.Mode);
+        return (p, s);
+    }
+
+    [Fact]
+    public void Stops_for_is_the_outlook_count()
+    {
+        Assert.Equal(2, StintPlanner.StopsFor(35.54, 32, 2.63, 45.5)); // ceil((84.16 − 35.54) / 45.5) = ceil(1.07)
+        Assert.Equal(0, StintPlanner.StopsFor(50, 10, 2.63, 45.5));
+        Assert.Equal(1, StintPlanner.StopsFor(0, 45.5 / 2.63, 2.63, 45.5)); // a whole tank stays one stop
+    }
+
+    [Fact]
+    public void One_stop_less_when_its_burn_is_feasible()
+    {
+        var (_, s) = DaytonaInStops(lim: 2.4722);
+        Assert.Equal(1, s.GoalStops);
+        Assert.Equal((35.54 + 45.5) / 32, s.PlanFuelL, 9); // 2.5325
+        Assert.Equal(4 + (int)Math.Floor(35.54 / ((35.54 + 45.5) / 32) - 1), s.BoxLap);
+        Assert.Equal(17, s.BoxLap);
+        Assert.Equal(2.63, s.PlanMeanL); // MÉD is still MÉD
+    }
+
+    [Fact]
+    public void Full_stops_when_one_less_is_not_feasible()
+    {
+        var (_, s) = DaytonaInStops(lim: 2.73);
+        Assert.Equal(2, s.GoalStops);
+        Assert.Equal(2.63, s.PlanFuelL, 9);
+        Assert.Equal(16, s.BoxLap); // 4 + floor(35.54 / 2.63 − 1)
+    }
+
+    [Fact]
+    public void No_goal_without_laps_to_the_flag()
+    {
+        var p = InStops(); // the §12 fixture: LapsToFlag unknown
+        var s = Run(p, At(90, 0.5, 18.8));
+        Assert.Equal(-1, s.GoalStops);
+        Assert.Equal(2.37, s.PlanFuelL, 9);
+        Assert.Equal(97, s.BoxLap);
+    }
+
+    [Fact]
+    public void Race_mode_has_no_goal()
+    {
+        var p = new StintPlanner();
+        var s = Run(p, Daytona(3, 0, 38.67, 33, 2.4722));
+        Assert.Equal(-1, s.GoalStops);
+        Assert.True(double.IsNaN(s.PlanFuelL));
+    }
+
+    [Fact] // Review Focus 5
+    public void Dropping_the_goal_moves_the_box_back_with_box_down()
+    {
+        var (p, _) = DaytonaInStops(lim: 2.4722); // goal 1, X 17
+        // Lap 5: a heavy lap; one stop less now needs (29.5 + 45.5) / 31 = 2.42 < 2.47. Held for a lap (hysteresis).
+        var s = Run(p, DaytonaLine(5, 30, 31, 2.4722));
+        Assert.Equal(1, s.GoalStops);
+        Assert.False(s.Pills.HasFlag(StopsPills.BoxDown));
+        Assert.Equal(1, Run(p, Daytona(5, 0.5, 28.7, 30.5, 2.4722)).GoalStops);
+
+        // Lap 6, one full lap later and still out of reach ((27.5 + 45.5) / 30 = 2.43): the goal drops.
+        s = Run(p, DaytonaLine(6, 28, 30, 2.4722));
+        Assert.Equal(2, s.GoalStops);
+        Assert.Equal(2.63, s.PlanFuelL, 9);
+        Assert.Equal(6 + (int)Math.Floor(27.5 / 2.63 - 1), s.BoxLap); // 15, back to MÉD
+        Assert.True(s.BoxLap >= 6);
+        Assert.True(s.Pills.HasFlag(StopsPills.BoxDown));
+        Assert.True(p.NewPlan);
+    }
+
+    [Fact]
+    public void A_goal_back_in_reach_cancels_the_drop()
+    {
+        var (p, _) = DaytonaInStops(lim: 2.4722);
+        Assert.Equal(1, Run(p, DaytonaLine(5, 30, 31, 2.4722)).GoalStops); // out of reach: pending
+        Assert.Equal(1, Run(p, DaytonaLine(6, 30, 30, 2.4722)).GoalStops); // (29.5 + 45.5) / 30 = 2.50: back in reach
+        var s = Run(p, DaytonaLine(7, 27.6, 29, 2.4722)); // (27.1 + 45.5) / 29 = 2.503: still in reach
+        Assert.Equal(1, s.GoalStops);
+        Assert.False(s.Pills.HasFlag(StopsPills.BoxDown));
+    }
+
+    [Fact]
+    public void A_manual_box_lap_ignores_the_goal()
+    {
+        var (p, _) = DaytonaInStops(lim: 2.73); // goal 2, X 16
+        p.Adjust(-1);
+        Assert.Equal(15, Run(p, Daytona(4, 0.1, 35.78, 31.9, 2.73)).BoxLap);
+        var s = Run(p, DaytonaLine(5, 33.49, 31, 2.4722)); // the race limit loosens: (32.99 + 45.5) / 31 = 2.53
+        Assert.Equal(1, s.GoalStops);
+        Assert.Equal(15, s.BoxLap);
+        Assert.True(s.BoxLapManual);
+    }
+
     [Fact] // the race start chooses X again (as a refuelled pit exit does)
     public void Race_start_recomputes_the_box_lap()
     {
