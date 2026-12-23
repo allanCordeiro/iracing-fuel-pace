@@ -151,7 +151,7 @@ public sealed class GlancePreviewsTests
 
     // ---- PRD v3.1 V31-12: the three stops-mode previews ----
 
-    static readonly string[] ExpectedV31 = ["p1-stint-azul", "p1-stint-vermelho", "p1-stint-box-vermelho", "p1-stint-ultima-parada", "p2-prova"];
+    static readonly string[] ExpectedV31 = ["p1-stint-azul", "p1-stint-vermelho", "p1-stint-box-vermelho", "p1-stint-ultima-parada", "p1-stint-meta", "p2-prova"];
 
     static GlancePreview GetV31(string name) => GlancePreviews.V31.Single(p => p.Name == name);
 
@@ -178,17 +178,28 @@ public sealed class GlancePreviewsTests
         var p = GetV31("p1-stint-azul");
         var v = p.View;
         Assert.Equal((true, 41.1f, 41.0f, BoxLevel.Neutral), (v.IsStops, v.LapsPossible, v.BoxIn, v.Box));
-        Assert.Equal((DecisionKind.Ok, 0.3f, 2.38f, 0.05f), (v.Decision, v.DecisionValue, v.Target, v.PlusOneSave));
+        Assert.Equal((DecisionKind.Ok, 41.0f, 2.38f, 0.05f), (v.Decision, v.DecisionValue, v.Target, v.PlusOneSave));
         var t = V31Texts(p);
-        foreach (var s in new[] { "OK", "FOLGA", "0.3", "+1 v −0.05", "98.0", " L · ", "BOX", " em 41.0", "ATÉ", "2.38", "JANELA", "REC 4/9" })
+        foreach (var s in new[] { "OK", "BOX EM", "41.0", "v", "+1 v −0.05", "98.0", " L · ", "BOX", " em 41.0", "ATÉ", "2.38", "JANELA", "REC 4/9" })
             Assert.Contains(s, t);
     }
 
-    [Fact] // feedback 2026-12-19: the Monza numbers, end of lap 77 of 85
-    public void The_last_stop_preview_says_what_is_missing_to_the_flag()
+    [Fact] // feedback 2026-12-19 / 2026-12-22: the Monza numbers, end of lap 77 of 85: what to put in at the last stop
+    public void The_last_stop_preview_says_what_to_put_in()
     {
         var t = V31Texts(GetV31("p1-stint-ultima-parada"));
-        foreach (var s in new[] { "OK", "FOLGA", "ATÉ O BOX", "1.8", "FIM: FALTAM ", "5.4", "BOX", " em 6.0" })
+        foreach (var s in new[] { "OK", "BOX EM", "6.0", "v", "NO BOX: PÔR 9 L · ÚLTIMA PARADA", "BOX", " em 6.0" })
+            Assert.Contains(s, t);
+        Assert.DoesNotContain("FOLGA", t);
+    }
+
+    [Fact] // feedback 2026-12-22: Daytona, lap 4: one stop less is the plan; red, the box at the end of lap 17, and it fills
+    public void The_goal_preview_saves_for_one_stop_less()
+    {
+        var p = GetV31("p1-stint-meta");
+        Assert.Equal(DecisionKind.Economize, p.View.Decision);
+        var t = V31Texts(p);
+        foreach (var s in new[] { "ECONOMIZE", "0.09", "NO BOX: CHEIO · ÚLTIMA PARADA", "BOX", " em 14.0" })
             Assert.Contains(s, t);
     }
 

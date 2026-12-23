@@ -446,8 +446,8 @@ public class StopsPipelineTests
         Assert.Equal(PlanMode.Race, d.Pubs[^1].S.Stops.Mode);
     }
 
-    [Fact] // feedback 2026-12-19: a blue FOLGA to the box while the flag is out of reach
-    public void Before_the_last_stop_page_one_says_what_is_missing_to_the_flag()
+    [Fact] // feedback 2026-12-19 / 2026-12-22 (D4): before the last stop page 1 says what to put in, PRÓX's number
+    public void Before_the_last_stop_page_one_says_what_to_put_in()
     {
         var log = new DiagLog(DiagLevel.Info, 1 << 16);
         var d = new Drive(TimeRaceYaml(1300), log: log);
@@ -458,14 +458,22 @@ public class StopsPipelineTests
         {
             var (f, s) = d.Pubs[i];
             var v = d.Views[i];
-            bool last = s.Stops.Mode == PlanMode.Stops && s.Stops.Outlook.Stops == 1 && v.Mode == GlanceMode.Full;
-            if (!last) { Assert.Equal(0f, v.EndShortL); continue; }
-            double need = s.Stops.Outlook.LapsToFlag * s.Stops.PlanMeanL - (f.FuelLevel - 0.5);
-            Assert.InRange(v.EndShortL, need - 1e-3, need + 0.1 + 1e-3);
+            bool last = s.Stops.Mode == PlanMode.Stops && s.Stops.Outlook.Stops == 1 && v.Mode == GlanceMode.Full
+                && v.Decision is DecisionKind.Ok or DecisionKind.Economize;
+            if (!last) { Assert.Equal(NoBoxKind.None, v.NoBox); continue; }
+            ref readonly var o = ref s.Stops.Outlook;
+            if (o.Next == NextFill.Liters)
+            {
+                Assert.Equal(NoBoxKind.Liters, v.NoBox);
+                Assert.Equal((float)Math.Ceiling(o.NextLiters - 1e-9), v.NoBoxLiters); // one number: page 2's PRÓX
+                Assert.Equal(RaceViewBuilder.Build(in s).NextLiters, (short)v.NoBoxLiters);
+            }
+            else Assert.Equal(NoBoxKind.Full, v.NoBox);
+            Assert.Equal((sbyte)0, v.NoBoxMore);
             shown++;
         }
         Assert.True(shown > 100, $"shown {shown} times");
-        Assert.Equal(0f, d.Views[^1].EndShortL); // refuelled, race mode again
+        Assert.Equal(NoBoxKind.None, d.Views[^1].NoBox); // refuelled, race mode again
 
         // the log of a release build has the plan at the line and at half lap
         var buf = new DiagRecord[1 << 16];

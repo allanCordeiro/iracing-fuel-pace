@@ -13,11 +13,11 @@ public sealed class StopsGlanceLayoutTests
 
     static OverlayViewOptions Opts(double scale = 1) => new(scale, 0.6, 1, false, false, false, "Ctrl+Shift+F", 1840, 980);
 
-    /// <summary>V31-2: C = 98.0, dá 41.1, box em 41.0 (neutral), ALVO 2.38, +1 v −0.05.</summary>
+    /// <summary>V31-2: C = 98.0, dá 41.1, BOX EM 41.0 v, box em 41.0 (neutral), ALVO 2.38, +1 v −0.05.</summary>
     static GlanceView StopsBlue()
     {
         var v = GlanceLayoutTests.Blue();
-        v.Fuel = 98.0f; v.LapsPossible = 41.1f; v.LapsRemaining = 41.0f; v.DecisionValue = 0.3f;
+        v.Fuel = 98.0f; v.LapsPossible = 41.1f; v.LapsRemaining = 41.0f; v.DecisionValue = 41.0f; v.DecisionIsBoxLaps = true;
         v.LapProj = 2.37f; v.LapLast = 2.37f; v.Target = 2.38f; v.BarMarkerQ = 0; v.BarGhostQ = 0;
         v.IsStops = true; v.BoxIn = 41.0f; v.Box = BoxLevel.Neutral; v.PlusOneSave = 0.05f;
         return v;
@@ -137,9 +137,9 @@ public sealed class StopsGlanceLayoutTests
         var block = d.Commands.ToArray().First(x => x.Kind == CommandKind.FillRoundedRect && x.Color == Rgba.From(47, 128, 237, 0.28));
         Assert.Equal(block.Rect.X + block.Rect.W - 7, c.X + Width("+1 v −0.05", c), 0.01); // the block's right content edge
         Assert.Equal(Rgba.Hex(0xCFE2FF), c.Color);
-        var n = Text(d, "0.3");
+        var n = Text(d, "41.0");
         Assert.Equal(n.BaselineY - 25f * 0.5f + 13f * 0.5f, c.BaselineY, 6f); // centred on the same line as the number
-        Assert.True(Has(d, "FOLGA"));
+        Assert.True(Has(d, "BOX EM"));
 
         var none = StopsBlue(); none.PlusOneSave = float.NaN;
         Assert.DoesNotContain(Texts(Build(none)), t => t.Text.StartsWith("+1 v"));
@@ -148,52 +148,63 @@ public sealed class StopsGlanceLayoutTests
         Assert.True(Has(Build(StopsRed()), "−2%"));
     }
 
-    [Fact] // feedback 2026-12-19: FOLGA read as "to the flag"
-    public void Folga_says_it_counts_to_the_box_in_stops_mode_only()
+    [Fact] // feedback 2026-12-22 (D4): the blue block counts laps to the box, not liters
+    public void Blue_stops_block_reads_box_em_laps()
     {
-        var d = Build(StopsBlue());
-        var a = Text(d, "FOLGA");
-        var b = Text(d, "ATÉ O BOX");
-        Assert.Equal(a.X, b.X, 0.01);
-        Assert.True(a.BaselineY < b.BaselineY);
-        var block = d.Commands.ToArray().First(x => x.Kind == CommandKind.FillRoundedRect && x.Color == Rgba.From(47, 128, 237, 0.28)).Rect;
-        Assert.True(a.BaselineY - a.SizePx >= block.Y && b.BaselineY < block.Y + block.H);
-        Assert.True(b.X + Width("ATÉ O BOX", b) < Text(d, "0.3").X);
-        Assert.False(Has(Build(GlanceLayoutTests.Blue()), "ATÉ O BOX"));
-        Assert.False(Has(Build(StopsRed()), "ATÉ O BOX"));
+        var v = StopsBlue(); v.DecisionValue = 3.4f;
+        var d = Build(v);
+        var label = Text(d, "BOX EM");
+        var n = Text(d, "3.4");
+        var unit = Text(d, "v");
+        Assert.True(label.X + Width("BOX EM", label) < n.X);
+        Assert.True(n.X + Width("3.4", n) < unit.X);
+        Assert.Equal(n.BaselineY, unit.BaselineY, 0.01);
+        Assert.False(Has(d, "FOLGA"));
+        Assert.False(Has(d, "ATÉ O BOX"));
+        Assert.False(Has(d, "L"));
+        var c = Text(d, "+1 v −0.05");
+        Assert.True(unit.X + Width("v", unit) < c.X);
+
+        Assert.True(Has(Build(GlanceLayoutTests.Blue()), "FOLGA")); // race mode: OK FOLGA x L, as before
+        Assert.False(Has(Build(StopsRed()), "BOX EM"));
     }
 
-    [Fact]
-    public void Missing_to_the_flag_is_a_line_of_its_own_under_the_row()
+    static GlanceView WithNoBox(GlanceView v, NoBoxKind kind, float liters = float.NaN, sbyte more = 0, bool estimate = false)
+    {
+        v.NoBox = kind; v.NoBoxLiters = liters; v.NoBoxMore = more; v.NoBoxIsEstimate = estimate;
+        return v;
+    }
+
+    [Fact] // feedback 2026-12-22 (D4): one line, in the BOX amber, where FIM: FALTAM was
+    public void No_box_line_texts()
     {
         foreach (var plain in new[] { StopsBlue(), StopsRed() })
         {
             var before = Build(plain);
-            var v = plain; v.EndShortL = 5.7f;
-            var d = Build(v);
-            var label = Text(d, "FIM: FALTAM ");
-            var n = Text(d, "5.7");
-            Assert.True(Has(d, " L"));
-            Assert.Equal(label.X + Width("FIM: FALTAM ", label), n.X, 0.01);
-            Assert.True(label.BaselineY > Text(d, "BOX").BaselineY + 10);
+            var d = Build(WithNoBox(plain, NoBoxKind.Liters, 6f));
+            var line = Text(d, "NO BOX: PÔR 6 L · ÚLTIMA PARADA");
+            Assert.Equal(Rgba.Hex(0xD4901F), line.Color);
+            Assert.True(line.BaselineY > Text(d, "BOX").BaselineY + 10);
             var panel = d.Commands[0].Rect;
-            Assert.True(panel.H > before.Commands[0].Rect.H);
-            Assert.True(label.BaselineY < panel.Y + panel.H - 4);
-            Assert.DoesNotContain(Texts(before), t => t.Text.StartsWith("FIM"));
-            v.EndShortIsEstimate = true;
-            Assert.True(Has(Build(v), "~5.7"));
+            Assert.Equal(before.Commands[0].Rect.H + 6 + 15, panel.H, 0.01); // Gap + EndFont, as the old FIM line
+            Assert.True(line.BaselineY < panel.Y + panel.H - 4);
+            Assert.DoesNotContain(Texts(before), t => t.Text.StartsWith("NO BOX"));
+
+            Assert.True(Has(Build(WithNoBox(plain, NoBoxKind.Liters, 6f, estimate: true)), "NO BOX: PÔR ~6 L · ÚLTIMA PARADA"));
+            Assert.True(Has(Build(WithNoBox(plain, NoBoxKind.Full, more: 2)), "NO BOX: CHEIO · MAIS 2"));
+            Assert.True(Has(Build(WithNoBox(plain, NoBoxKind.Full, more: 0)), "NO BOX: CHEIO · ÚLTIMA PARADA"));
         }
     }
 
     [Fact]
-    public void Complement_does_not_collide_with_the_widest_folga()
+    public void Complement_does_not_collide_with_the_widest_box_em()
     {
         var v = StopsBlue(); v.DecisionValue = 99.9f; v.PlusOneSave = 0.99f;
         var d = Build(v);
         var n = Text(d, "99.9");
-        var unit = Text(d, "L");
+        var unit = Text(d, "v");
         var c = Text(d, "+1 v −0.99");
-        Assert.True(unit.X + Width("L", unit) <= c.X, $"L ends {unit.X + Width("L", unit)}, complement starts {c.X}");
+        Assert.True(unit.X + Width("v", unit) <= c.X, $"v ends {unit.X + Width("v", unit)}, complement starts {c.X}");
         Assert.True(n.X + Width("99.9", n) < c.X);
     }
 
@@ -237,7 +248,7 @@ public sealed class StopsGlanceLayoutTests
     {
         var v = StopsBlue();
         v.Fuel = 999.9f; v.BoxIn = 99.9f; v.IsEstimate = true; v.DecisionValue = 99.9f; v.PlusOneSave = 0.99f;
-        v.EndShortL = 999.9f; v.EndShortIsEstimate = true;
+        v = WithNoBox(v, NoBoxKind.Liters, 999f, estimate: true); // "NO BOX: PÔR ~999 L · ÚLTIMA PARADA"
         foreach (var level in new[] { BoxLevel.Neutral, BoxLevel.Amber, BoxLevel.Red })
         {
             v.Box = level;
@@ -294,8 +305,9 @@ public sealed class StopsGlanceLayoutTests
     {
         var blue = StopsBlue();
         blue.Pills = StatusPills.Rec | StatusPills.Window | StatusPills.PitCaution | StatusPills.ExtraStop | StatusPills.BoxDown | StatusPills.Max;
-        blue.RecValid = 4; blue.RecTotal = 9; blue.EndShortL = 5.7f;
-        var red = StopsRed(); red.Box = BoxLevel.Red;
+        blue.RecValid = 4; blue.RecTotal = 9;
+        blue = WithNoBox(blue, NoBoxKind.Liters, 6f, estimate: true);
+        var red = WithNoBox(StopsRed(), NoBoxKind.Full, more: 2); red.Box = BoxLevel.Red;
         var amber = StopsBlue(); amber.Box = BoxLevel.Amber;
         var o = Opts();
         var d = new DrawList();

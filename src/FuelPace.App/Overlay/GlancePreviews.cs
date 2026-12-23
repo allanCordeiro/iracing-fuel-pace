@@ -113,7 +113,28 @@ public static class GlancePreviews
         last.LapProjectionL = last.LastLapL = last.MeanL = last.Stops.PlanMeanL = 3.60;
         last.FeasibleMinL = 3.48;
         last.TargetL = 23.35 / 5.98;
-        last.Stops.Outlook = RaceOutlook.None with { Available = true, Stops = 1, LapsToFlag = 8, NeedL = 5.40 };
+        // feedback 2026-12-22: page 1 says what to put in, page 2's PRÓX: 5.40 + one lap of margin (3.60) = PÔR 9 L
+        last.Stops.Outlook = RaceOutlook.None with
+        {
+            Available = true, Stops = 1, LapsToFlag = 8, NeedL = 5.40, Next = NextFill.Liters, NextLiters = 9.0,
+        };
+        last.Stops.GoalStops = 1;
+        // feedback 2026-12-22 (Daytona, lap 4 on 36.04 L, 32 laps to go, U 45.5): one stop less is the plan at 2.53 L/lap;
+        // the box at the end of lap 17 (14 laps), at 2.63 the red asks to save 0.09; the stop fills and it is the last.
+        var meta = Page(SignalState.Red, 14, N, 17, StopsPills.Window);
+        meta.Recording = false;
+        meta.FuelL = 36.04;
+        meta.LapProjectionL = meta.LastLapL = meta.MeanL = meta.Stops.PlanMeanL = 2.63;
+        meta.FeasibleMinL = 2.47;
+        meta.TargetL = 35.54 / 14;
+        meta.Stops.BoxLapManual = false;
+        meta.Stops.GoalStops = 1;
+        meta.Stops.PlanFuelL = (35.54 + 45.5) / 32;
+        meta.Stops.Outlook = RaceOutlook.None with
+        {
+            Available = true, Stops = 2, LapsToFlag = 32, NeedL = 48.62, Next = NextFill.Full, MinusOneIsGoal = true,
+            MinusOneFeasible = true, MinusOneTargetL = (35.54 + 45.5) / 32,
+        };
         var race = new OverlayState
         {
             State = SignalState.NotFeasible, FuelL = 98.0, LapsRemaining = 300, MeanL = 2.37, LapProjectionL = 2.37, LastLapL = 2.37,
@@ -134,7 +155,7 @@ public static class GlancePreviews
         return new(StringComparer.Ordinal)
         {
             ["p1-stint-azul"] = blue, ["p1-stint-vermelho"] = red, ["p1-stint-box-vermelho"] = box,
-            ["p1-stint-ultima-parada"] = last, ["p2-prova"] = race,
+            ["p1-stint-ultima-parada"] = last, ["p1-stint-meta"] = meta, ["p2-prova"] = race,
         };
     }
 
@@ -145,6 +166,7 @@ public static class GlancePreviews
         var red = GlancePreviews.V31Inputs["p1-stint-vermelho"];
         var box = GlancePreviews.V31Inputs["p1-stint-box-vermelho"];
         var last = GlancePreviews.V31Inputs["p1-stint-ultima-parada"];
+        var meta = GlancePreviews.V31Inputs["p1-stint-meta"];
         var race = GlancePreviews.V31Inputs["p2-prova"];
         return
         [
@@ -152,6 +174,7 @@ public static class GlancePreviews
             new("p1-stint-vermelho", GlanceViewBuilder.Build(in red, SampleConfig), o),
             new("p1-stint-box-vermelho", GlanceViewBuilder.Build(in box, SampleConfig), o),
             new("p1-stint-ultima-parada", GlanceViewBuilder.Build(in last, SampleConfig), o),
+            new("p1-stint-meta", GlanceViewBuilder.Build(in meta, SampleConfig), o),
             new("p2-prova", default, o, RaceViewBuilder.Build(in race)),
         ];
     }
@@ -240,7 +263,8 @@ public static class GlancePreviews
     }
 
     /// <summary>Writes the PRD v3.1 previews (<c>p1-stint-azul.svg</c>, <c>p1-stint-vermelho.svg</c>,
-    /// <c>p1-stint-box-vermelho.svg</c>, <c>p1-stint-ultima-parada.svg</c>, <c>p2-prova.svg</c>); returns the count.</summary>
+    /// <c>p1-stint-box-vermelho.svg</c>, <c>p1-stint-ultima-parada.svg</c>, <c>p1-stint-meta.svg</c>, <c>p2-prova.svg</c>);
+    /// returns the count.</summary>
     public static int WriteAllV31(string dir)
     {
         Directory.CreateDirectory(dir);

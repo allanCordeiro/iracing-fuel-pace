@@ -48,8 +48,8 @@ public static class GlanceLayout
     // PRD v3.1 §5: the BOX chip of the F4 row (stops mode) and the "+1 v −d" complement of the blue block
     const float ChipPadH = 4, ChipPadV = 2, ChipRadius = 3, ChipSpacing = 0.04f, PlusOneFont = 13;
 
-    // Feedback 2026-12-19, stops mode: "FOLGA / ATÉ O BOX" on two lines, and the "FIM: FALTAM N.N L" line under the F4 row
-    const float ToBoxFont = 10, ToBoxLineGap = 2, EndFont = 15;
+    // Feedback 2026-12-22, stops mode: the "NO BOX: …" line under the F4 row (where 2026-12-19's FIM: FALTAM was)
+    const float EndFont = 15;
 
     // compact
     const float CompactFuelFont = 21, CompactUnitFont = 11, CompactAutonomyFont = 13, CompactUnitGap = 4;
@@ -105,7 +105,7 @@ public static class GlanceLayout
             // PRD v3 §5.2: the bar exists only in the blue and red states (no reachable target to centre it on in PIT)
             bool bar = full && v.ShowBar && (v.Decision is DecisionKind.Economize or DecisionKind.Ok);
             bool pace = !inactive && _o.ShowPaceLine, twoLine = full && v.TargetLabel == TargetLabel.PitMin,
-                end = full && v.EndShortL > 0;
+                end = full && v.NoBox != NoBoxKind.None;
             if (inactive) _op *= 0.5;
 
             // Panel height (1x)
@@ -154,7 +154,7 @@ public static class GlanceLayout
                 if (end)
                 {
                     top += Gap * k;
-                    EndShort(in v, top);
+                    NoBoxLine(in v, top);
                     top += EndFont * k;
                 }
                 if (twoLine) top += (Gap + AutonomyH) * k;
@@ -206,17 +206,10 @@ public static class GlanceLayout
 
             // PRD v3 §5.1: without a value the block shows only the word and "—"
             bool known = !float.IsNaN(v.DecisionValue);
-            string label = known ? GlanceTheme.DecisionLabel(v.Decision) : "";
-            if (label.Length > 0 && v.IsStops && v.Decision == DecisionKind.Ok)
-            {
-                // the spare fuel is at the box lap, not at the flag: the label says so, on two lines to leave room for "+1 v"
-                const string toBox = "ATÉ O BOX";
-                float off = (ToBoxFont + ToBoxLineGap) / 2 * k;
-                float w1 = T(label, FontRole.Label, 600, ToBoxFont, DecisionLabelSpacing, false, pal.Ink, x, Centred(FontRole.Label, ToBoxFont, cy - off));
-                float w2 = T(toBox, FontRole.Label, 600, ToBoxFont, DecisionLabelSpacing, false, pal.Ink, x, Centred(FontRole.Label, ToBoxFont, cy + off));
-                x += Math.Max(w1, w2) + BlockGap * k;
-            }
-            else if (label.Length > 0)
+            // feedback 2026-12-22 (D4): in the blue of stops mode the block counts laps to the box ("BOX EM 3.4 v")
+            bool boxLaps = v.DecisionIsBoxLaps && v.Decision == DecisionKind.Ok;
+            string label = !known ? "" : boxLaps ? "BOX EM" : GlanceTheme.DecisionLabel(v.Decision);
+            if (label.Length > 0)
                 x += T(label, FontRole.Label, 600, DecisionLabelFont, DecisionLabelSpacing, false, pal.Ink, x,
                     Centred(FontRole.Label, DecisionLabelFont, cy)) + BlockGap * k;
 
@@ -227,7 +220,7 @@ public static class GlanceLayout
             if (!known) return;
             if (v.Decision is DecisionKind.Ok or DecisionKind.Pit)
             {
-                T("L", FontRole.Body, 400, UnitFont, 0, false, pal.Ink, x + wn + UnitGap * k, nb);
+                T(boxLaps ? "v" : "L", FontRole.Body, 400, UnitFont, 0, false, pal.Ink, x + wn + UnitGap * k, nb);
                 // PRD v3.1 §5: how much to save per lap to stretch the stint one more lap
                 if (v.Decision == DecisionKind.Ok && !float.IsNaN(v.PlusOneSave))
                 {
@@ -419,16 +412,33 @@ public static class GlanceLayout
                 T(rest[line2..nr], FontRole.Value, 400, AutonomyFont, 0, false, GlanceTheme.Secondary, xl, bl + (AutonomyH + Gap) * k);
         }
 
-        /// <summary>Feedback 2026-12-19: <c>FIM: FALTAM 5.7 L</c>, in the amber of the BOX chip, with one stop left.</summary>
-        readonly void EndShort(in GlanceView v, float top)
+        /// <summary>Feedback 2026-12-22 (D4): <c>NO BOX: PÔR 6 L · ÚLTIMA PARADA</c>, <c>NO BOX: CHEIO · MAIS 2</c> or
+        /// <c>NO BOX: CHEIO · ÚLTIMA PARADA</c>, in the amber of the BOX chip; the liters are page 2's PRÓX.</summary>
+        readonly void NoBoxLine(in GlanceView v, float top)
         {
-            float k = _k, bl = top + Asc(FontRole.ValueBold, EndFont), x = _x0 + RowInset * k;
-            Span<char> buf = stackalloc char[16];
-            int n = v.EndShortIsEstimate ? Cat(buf, 0, "~") : 0;
-            n += NumberFormat.Fixed(v.EndShortL, 1, buf[n..]);
-            x += T("FIM: FALTAM ", FontRole.BodyBold, 700, EndFont, 0, false, GlanceTheme.BoxAmberBg, x, bl);
-            x += T(buf[..n], FontRole.ValueBold, 700, EndFont, 0, false, GlanceTheme.BoxAmberBg, x, bl);
-            T(" L", FontRole.BodyBold, 700, EndFont, 0, false, GlanceTheme.BoxAmberBg, x, bl);
+            float bl = top + Asc(FontRole.BodyBold, EndFont), x = _x0 + RowInset * _k;
+            Span<char> buf = stackalloc char[48];
+            int n = Cat(buf, 0, "NO BOX: ");
+            if (v.NoBox == NoBoxKind.Liters)
+            {
+                n = Cat(buf, n, "PÔR ");
+                if (v.NoBoxIsEstimate) n = Cat(buf, n, "~");
+                n += NumberFormat.Fixed(v.NoBoxLiters, 0, buf[n..]);
+                n = Cat(buf, n, " L");
+            }
+            else n = Cat(buf, n, "CHEIO");
+            if (v.NoBoxMore > 0)
+            {
+                n = Cat(buf, n, " · MAIS ");
+                n += Int(v.NoBoxMore, buf[n..]);
+            }
+            else
+            {
+                // the widest liters do not leave room for the whole word: "· ÚLTIMA" alone (PRD v3.1 §5)
+                int full = Cat(buf, n, " · ÚLTIMA PARADA");
+                n = x + W(buf[..full], FontRole.BodyBold, 700, EndFont, 0) <= _right ? full : Cat(buf, n, " · ÚLTIMA");
+            }
+            T(buf[..n], FontRole.BodyBold, 700, EndFont, 0, false, GlanceTheme.BoxAmberBg, x, bl);
         }
 
         /// <summary>Width of the BOX chip at <paramref name="size"/> (1x px).</summary>

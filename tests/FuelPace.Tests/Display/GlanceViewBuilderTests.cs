@@ -500,50 +500,99 @@ public class GlanceViewBuilderTests
         Assert.Equal(41.0f, v.BoxIn);
         Assert.Equal(BoxLevel.Neutral, v.Box);
         Assert.Equal(DecisionKind.Ok, v.Decision);
-        Assert.Equal(0.3f, v.DecisionValue); // 97.5 − 41 × 2.37 = 0.33
+        Assert.Equal(41.0f, v.DecisionValue); // feedback 2026-12-22 (D4): BOX EM 41.0 v, not the spare liters
+        Assert.True(v.DecisionIsBoxLaps);
         Assert.Equal(2.38f, v.Target);
         Assert.Equal(TargetLabel.Ate, v.TargetLabel);
         Assert.Equal(0.05f, v.PlusOneSave);
         Assert.Equal(41.1f, v.LapsPossible); // (98.0 − 0.5) / 2.37 = 41.139 with the planner's MÉD
     }
 
-    /// <summary>Feedback 2026-12-19 (Monza, end of lap 77 of 85): FOLGA to the box on lap 83, 5.7 L short of the flag.</summary>
-    static OverlayState LastStop(int stops = 1, double needL = 5.63)
+    /// <summary>Daytona, end of lap 32 (feedback 2026-12-22): the box at the end of lap 33, the last stop: 2.04 laps to the
+    /// flag, PRÓX 5.75 L.</summary>
+    static OverlayState LastStop(NextFill next = NextFill.Liters, double nextL = 5.75, int goal = 1, int stops = 1)
     {
-        var s = St(SignalState.Blue, fuel: 23.85, lr: 5.98, proj: 3.60, last: 3.60, mean: 3.59, target: 23.35 / 5.98, lim: 3.48);
+        var s = St(SignalState.Blue, fuel: 5.1, lr: 1.0, proj: 2.55, last: 2.55, mean: 2.56, target: 4.6, lim: 2.40);
         s.Stops = new StopsState
         {
-            Mode = PlanMode.Stops, PlanMeanL = 3.59, BoxLapsRemaining = 5.98, PlusOneSaveL = double.NaN, BoxLap = 83,
-            Outlook = RaceOutlook.None with { Available = true, Stops = stops, NeedL = needL, LapsToFlag = 8 },
+            Mode = PlanMode.Stops, PlanMeanL = 2.56, PlanFuelL = 2.56, BoxLapsRemaining = 1.0, PlusOneSaveL = double.NaN,
+            BoxLap = 33, GoalStops = goal,
+            Outlook = RaceOutlook.None with
+            {
+                Available = true, Stops = stops, NeedL = 3.19, LapsToFlag = 3.04, Next = next,
+                NextLiters = next == NextFill.Liters ? nextL : double.NaN,
+            },
         };
         return s;
+    }
+
+    [Fact] // feedback 2026-12-22 (D4)
+    public void Blue_in_stops_mode_says_laps_to_the_box()
+    {
+        var v = Build(StopsPageOne(boxLaps: 3.37));
+        Assert.Equal(DecisionKind.Ok, v.Decision);
+        Assert.Equal(3.4f, v.DecisionValue); // the chip's 3.37 up to 0.1
+        Assert.True(v.DecisionIsBoxLaps);
+
+        var race = StopsPageOne(); race.Stops = StopsState.None;
+        var r = Build(race);
+        Assert.False(r.DecisionIsBoxLaps);
+        Assert.Equal(0.3f, r.DecisionValue); // race mode: FOLGA 97.5 − 41 × 2.37, as before
+
+        var red = StopsPageOne(); red.State = SignalState.Red;
+        Assert.False(Build(red).DecisionIsBoxLaps);
     }
 
     [Theory]
     [InlineData(SignalState.Blue)]
     [InlineData(SignalState.Red)]
-    public void The_last_stop_shows_what_is_missing_to_the_flag(SignalState state)
+    public void No_box_line_with_the_last_splash(SignalState state)
     {
         var s = LastStop();
         s.State = state;
         var v = Build(s);
-        Assert.Equal(5.7f, v.EndShortL); // 5.63 up to 0.1
-        Assert.False(v.EndShortIsEstimate);
-        s.Stops.Outlook.IsEstimate = true;
-        Assert.True(Build(s).EndShortIsEstimate);
+        Assert.Equal(NoBoxKind.Liters, v.NoBox);
+        Assert.Equal(6f, v.NoBoxLiters); // the page 2 PRÓX, whole liters up
+        Assert.Equal((sbyte)0, v.NoBoxMore);
+        Assert.False(v.NoBoxIsEstimate);
     }
 
     [Fact]
-    public void Missing_to_the_flag_only_shows_with_one_stop_left_in_stops_mode()
+    public void No_box_line_full_with_more_stops()
     {
-        Assert.Equal(0f, Build(LastStop(stops: 2)).EndShortL);
-        Assert.Equal(0f, Build(LastStop(stops: 0, needL: 0)).EndShortL);
-        var unknown = LastStop(); unknown.Stops.Outlook.Available = false;
-        Assert.Equal(0f, Build(unknown).EndShortL);
+        var v = Build(LastStop(next: NextFill.Full, goal: 3, stops: 3));
+        Assert.Equal(NoBoxKind.Full, v.NoBox);
+        Assert.Equal((sbyte)2, v.NoBoxMore);
+
+        v = Build(LastStop(next: NextFill.Full, goal: 1, stops: 2)); // one stop less: this stop fills, and it is the last
+        Assert.Equal(NoBoxKind.Full, v.NoBox);
+        Assert.Equal((sbyte)0, v.NoBoxMore);
+
+        v = Build(LastStop(next: NextFill.Full, goal: -1, stops: 4)); // no goal known: P
+        Assert.Equal((sbyte)3, v.NoBoxMore);
+    }
+
+    [Fact] // Review Focus 2
+    public void No_box_line_is_an_estimate_under_caution()
+    {
+        var s = LastStop();
+        s.Stops.Outlook.IsEstimate = true;
+        Assert.True(Build(s).NoBoxIsEstimate);
+    }
+
+    [Fact]
+    public void No_line_out_of_stops_mode_or_not_feasible_or_inactive()
+    {
         var race = LastStop(); race.Stops.Mode = PlanMode.Race;
-        Assert.Equal(0f, Build(race).EndShortL);
+        Assert.Equal(NoBoxKind.None, Build(race).NoBox);
+        var pit = LastStop(); pit.State = SignalState.NotFeasible;
+        Assert.Equal(NoBoxKind.None, Build(pit).NoBox);
         var inactive = LastStop(); inactive.State = SignalState.Inactive;
-        Assert.Equal(0f, Build(inactive).EndShortL);
+        Assert.Equal(NoBoxKind.None, Build(inactive).NoBox);
+        var unknown = LastStop(); unknown.Stops.Outlook.Available = false;
+        Assert.Equal(NoBoxKind.None, Build(unknown).NoBox);
+        var noStop = LastStop(); noStop.Stops.Outlook.Stops = 0; noStop.Stops.Outlook.Next = NextFill.None;
+        Assert.Equal(NoBoxKind.None, Build(noStop).NoBox);
     }
 
     [Fact]

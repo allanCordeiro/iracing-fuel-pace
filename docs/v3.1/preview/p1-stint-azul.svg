@@ -9,10 +9,9 @@
 <rect x="9" y="7" width="282" height="35" rx="4" fill="#2F80ED" fill-opacity="0.278"/>
 <rect x="16" y="15" width="30.72" height="19" rx="3" fill="#1E6BD6"/>
 <text x="23" y="27.8" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="800" letter-spacing="0.88" fill="#FFFFFF">OK</text>
-<text x="55.72" y="21.5" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#CFE2FF">FOLGA</text>
-<text x="55.72" y="33.5" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#CFE2FF">ATÉ O BOX</text>
-<text x="123.32" y="32" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="25" font-weight="700" fill="#F2F4F7">0.3</text>
-<text x="172.32" y="32" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="400" fill="#CFE2FF">L</text>
+<text x="55.72" y="27.8" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600" letter-spacing="0.66" fill="#CFE2FF">BOX EM</text>
+<text x="109.16" y="32" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="25" font-weight="700" fill="#F2F4F7">41.0</text>
+<text x="173.16" y="32" xml:space="preserve" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="400" fill="#CFE2FF">v</text>
 <text x="206" y="28.4" xml:space="preserve" font-family="'JetBrains Mono', monospace" font-size="13" font-weight="600" fill="#CFE2FF">+1 v −0.05</text>
 <rect x="12" y="55" width="138" height="4" rx="2" fill="#2F80ED" fill-opacity="0.42"/>
 <rect x="150" y="55" width="138" height="4" rx="2" fill="#EB5757" fill-opacity="0.42"/>

@@ -108,10 +108,23 @@ public record struct GlanceView
     /// <summary>The blue complement "+1 v −{d}": L/lap, 2 decimals; NaN = no complement.</summary>
     public float PlusOneSave;
 
-    /// <summary>Feedback 2026-12-19: "FIM: FALTAM {N.N} L", what is missing to the flag when one stop is left (stops mode, blue
-    /// or red), since FOLGA only counts to the box: liters, 1 decimal, rounded up. 0 = no line.</summary>
-    public float EndShortL;
+    /// <summary>Feedback 2026-12-22 (D4): in the blue of stops mode <see cref="DecisionValue"/> is <see cref="BoxIn"/>, the laps
+    /// to the box ("BOX EM 3.4 v"), not the spare liters.</summary>
+    public bool DecisionIsBoxLaps;
 
-    /// <summary><see cref="EndShortL"/> rests on an estimated lap count (caution): drawn with "~".</summary>
-    public bool EndShortIsEstimate;
+    /// <summary>Feedback 2026-12-22 (D4): the "NO BOX" line (stops mode, blue or red, a next stop known): PÔR {N} L (the last
+    /// splash) or CHEIO. Replaces the FIM: FALTAM line of 2026-12-19.</summary>
+    public NoBoxKind NoBox;
+
+    /// <summary>PÔR {N} L: page 2's PRÓX, whole liters rounded up; 0 when not <see cref="NoBoxKind.Liters"/>.</summary>
+    public float NoBoxLiters;
+
+    /// <summary>The goal's stops after this one ("MAIS {k}"); 0 = the last ("ÚLTIMA PARADA").</summary>
+    public sbyte NoBoxMore;
+
+    /// <summary>The liters rest on an estimated lap count (caution): drawn with "~".</summary>
+    public bool NoBoxIsEstimate;
 }
+
+/// <summary>Feedback 2026-12-22 (D4): what page 1's NO BOX line says to put in.</summary>
+public enum NoBoxKind : byte { None, Liters, Full }

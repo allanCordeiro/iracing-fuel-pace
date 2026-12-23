@@ -108,7 +108,13 @@ public static class GlanceViewBuilder
                 break;
             case SignalState.Blue:
                 v.Decision = DecisionKind.Ok;
-                if (!noRef) v.DecisionValue = F(R1(NonNegative((c - res) - lr * refL)));
+                if (stops)
+                {
+                    // feedback 2026-12-22 (D4): "BOX EM 3.4 v", the chip's laps; the spare liters read like the flag's
+                    v.DecisionValue = v.BoxIn;
+                    v.DecisionIsBoxLaps = true;
+                }
+                else if (!noRef) v.DecisionValue = F(R1(NonNegative((c - res) - lr * refL)));
                 v.TargetLabel = TargetLabel.Ate;
                 if (stops) v.PlusOneSave = F(R2(s.Stops.PlusOneSaveL));
                 break;
@@ -119,12 +125,19 @@ public static class GlanceViewBuilder
                 v.FeasibleMin = F(R2(lim));
                 break;
         }
-        // Feedback 2026-12-19: in stops mode the block counts to the box; with one stop left, what is missing to the flag too.
+        // Feedback 2026-12-22 (D4): what to put in at the next stop, page 2's PRÓX: one number for one question.
         ref readonly var o = ref s.Stops.Outlook;
-        if (stops && state is (SignalState.Blue or SignalState.Red) && o.Available && o.Stops == 1 && o.NeedL > 0)
+        if (stops && state is (SignalState.Blue or SignalState.Red) && o.Available && o.Stops >= 1 && o.Next != NextFill.None)
         {
-            v.EndShortL = CeilTenth(o.NeedL);
-            v.EndShortIsEstimate = o.IsEstimate;
+            int goal = s.Stops.GoalStops >= 1 ? Math.Min(s.Stops.GoalStops, o.Stops) : o.Stops;
+            v.NoBoxMore = (sbyte)Math.Clamp(goal - 1, 0, 99);
+            if (o.Next == NextFill.Liters && !double.IsNaN(o.NextLiters))
+            {
+                v.NoBox = NoBoxKind.Liters;
+                v.NoBoxLiters = RaceViewBuilder.CeilWhole(o.NextLiters, RaceViewBuilder.MaxNeedL);
+                v.NoBoxIsEstimate = o.IsEstimate;
+            }
+            else v.NoBox = NoBoxKind.Full;
         }
         // Near the pit entry Lr_stint -> 0 and usable/Lr explodes (or goes negative below the reserve): that is no target, it draws "—".
         double tgt = c - res <= 0 || double.IsNaN(a) || double.IsInfinity(a) || Math.Abs(a) > 99.99 ? double.NaN : a;

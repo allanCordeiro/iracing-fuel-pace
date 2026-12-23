@@ -9,7 +9,8 @@ namespace FuelPace.Core.Display;
 /// </summary>
 public static class RaceViewBuilder
 {
-    const int MaxStops = 99, MaxNeedL = 9999, MaxLaps = 999;
+    const int MaxStops = 99, MaxLaps = 999;
+    internal const int MaxNeedL = 9999;
     const double MaxStopsExact = 99.9;
 
     public static RaceView Build(in OverlayState s)
@@ -96,7 +97,7 @@ public static class RaceViewBuilder
             : (float)Math.Min((double)(Math.Ceiling((decimal)Math.Round(Math.Min(x, 1e6), 6) * 10) / 10), cap);
 
     /// <summary>Up to the next whole number, absorbing fp noise; NaN or negative → -1.</summary>
-    static short CeilWhole(double x, int cap) =>
+    internal static short CeilWhole(double x, int cap) =>
         double.IsNaN(x) || double.IsInfinity(x) || x < 0 ? (short)-1
             : (short)Math.Min((double)Math.Ceiling((decimal)Math.Round(Math.Min(x, 1e6), 6)), cap);
 
