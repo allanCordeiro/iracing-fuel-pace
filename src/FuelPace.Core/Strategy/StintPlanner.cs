@@ -30,12 +30,13 @@ public struct PlannerInput
 /// in stops mode. Strategy thread, zero allocation.
 /// <para>
 /// X is chosen automatically on entering stops mode, at the first line crossing after a pit exit with a refuel (or after the
-/// driver was out of the car, which the pipeline reports the same way) and at the race start; then it stays fixed for the
-/// stint. On the out-lap before that crossing it follows the automatic value (the pipeline keeps
-/// <see cref="PlannerInput.RefuelledThisStop"/> set until the crossing), so the X of the stint before never survives the
-/// stop. After that it only moves by ±1 / auto (§7.2), by V31-7's drop when the shown state goes NOT FEASIBLE, or when it
-/// went by without a stop (it cannot stay behind the car). While INATIVO (pit road, out of the car) X does not move and the
-/// commands are dropped.
+/// driver was out of the car, which the pipeline reports the same way) and at the race start. On the out-lap before that
+/// crossing it follows the automatic value (the pipeline keeps <see cref="PlannerInput.RefuelledThisStop"/> set until the
+/// crossing), so the X of the stint before never survives the stop. Feedback 2026-12-22 (D2): an automatic X is chosen
+/// again at every line crossing outside INATIVO, so it follows the fuel actually burnt; a manual X (±1) stays until auto or
+/// a refuelled stop. Mid-lap it only moves by ±1 / auto (§7.2), by V31-7's drop when the shown state goes NOT FEASIBLE, or
+/// when it went by without a stop (it cannot stay behind the car). While INATIVO (pit road, out of the car) X does not
+/// move and the commands are dropped.
 /// </para>
 /// <para><see cref="Update"/>'s <see cref="PlannerInput.ShownState"/> must be the displayed state with the X of the previous
 /// run (the pipeline probes engine call 2 before the planner), so the drop happens on the run that would show PIT.</para>
@@ -46,7 +47,7 @@ public sealed class StintPlanner
     public const double MaxPillS = 2;
 
     /// <summary>The last <see cref="Update"/> changed the plan for a reason the driver should see at once: the mode, a
-    /// ±1 or auto, the line fixing X after a refuelled stop, X gone by, or V31-7's drop. The provisional out-lap value is
+    /// ±1 or auto, the line fixing X after a refuelled stop, a line moving an automatic X (D2), X gone by, or V31-7's drop. The provisional out-lap value is
     /// not one (the pipeline then keeps the shown state's hysteresis, the anti-flicker rule).</summary>
     public bool NewPlan { get; private set; }
 
@@ -128,6 +129,13 @@ public sealed class StintPlanner
             {
                 SetAuto(in p);
                 moved = NewPlan = true;
+            }
+            else if (p.CrossedLine && !_manual)
+            {
+                // Feedback 2026-12-22 (D2): an automatic X follows the fuel at every crossing; a new plan only if it moved.
+                int before = _x;
+                SetAuto(in p);
+                if (_x != before) moved = NewPlan = true;
             }
             if (auto)
             {

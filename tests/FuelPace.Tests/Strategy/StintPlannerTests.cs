@@ -217,7 +217,8 @@ public class StintPlannerTests
         line.CrossedLine = true;
         s = Run(p, line);
         Assert.False(s.Pills.HasFlag(StopsPills.BoxDown));
-        Assert.Equal(136, s.BoxLap);
+        // Feedback 2026-12-22 (D2): the crossing chooses the automatic X again, with MÉD: 121 + floor(37.1 / 2.37 − 1)
+        Assert.Equal(135, s.BoxLap);
     }
 
     [Fact] // with nothing feasible the box lap falls to the next pit entry
@@ -272,7 +273,8 @@ public class StintPlannerTests
         pit.FlagRawState = pit.ShownState = SignalState.Inactive;
         Assert.Equal(140, Run(p, pit).BoxLap);
         Run(p, At(111, 0.3, 73.3));
-        var line = At(112, 0, 71.6);
+        // D2: the crossing chooses an automatic X again; at 2.37 L/lap since lap 100 it is the same lap
+        var line = At(112, 0, 98 - 12 * 2.37);
         line.CrossedLine = true;
         var s = Run(p, line);
         Assert.Equal(140, s.BoxLap);
@@ -351,7 +353,7 @@ public class StintPlannerTests
         Assert.False(s.BoxLapManual); // the +1 asked before the reset is gone
     }
 
-    [Fact] // §4.3: only a crossing after a refuelled stop chooses X again; a plain crossing keeps it
+    [Fact] // §4.3: only a crossing after a refuelled stop chooses a manual X again; a plain crossing keeps it (D2)
     public void Only_a_refuelled_crossing_recomputes_the_box_lap()
     {
         var (p, _) = AfterRefuelAtLap100();
@@ -382,8 +384,78 @@ public class StintPlannerTests
         s = Run(p, line);
         int x = 98 + (int)Math.Floor(87.5 / 2.37 - 1);
         Assert.Equal(x, s.BoxLap);
-        // fixed from the crossing on, even though the automatic value would move
+        // fixed mid-lap, even though the automatic value would move (D2: only the next crossing moves it)
         Assert.Equal(x, Run(p, At(98, 0.5, 80)).BoxLap);
+    }
+
+    // ---- Feedback 2026-12-22 (D2): an automatic X is chosen again at every line crossing ----
+
+    static PlannerInput Line(int lap, double fuelL)
+    {
+        var i = At(lap, 0, fuelL);
+        i.CrossedLine = true;
+        return i;
+    }
+
+    [Fact]
+    public void The_line_moves_an_automatic_box_lap_to_the_latest_lap()
+    {
+        var (p, _) = AfterRefuelAtLap100(); // X 140
+        var s = Run(p, Line(101, 97));
+        Assert.Equal(101 + (int)Math.Floor(96.5 / 2.37 - 1), s.BoxLap); // 140: the same lap
+        Assert.Equal(140, s.BoxLap);
+        Assert.False(p.NewPlan);
+
+        s = Run(p, Line(101, 99)); // burnt less than planned: one lap more
+        Assert.Equal(141, s.BoxLap); // 101 + floor(98.5 / 2.37 − 1) = 101 + floor(40.56)
+        Assert.True(p.NewPlan);
+        Assert.False(s.BoxLapManual);
+
+        s = Run(p, Line(102, 96.63)); // the same X again
+        Assert.Equal(141, s.BoxLap);
+        Assert.False(p.NewPlan);
+    }
+
+    [Fact]
+    public void Mid_lap_never_moves_the_box_lap()
+    {
+        var (p, _) = AfterRefuelAtLap100(); // X 140
+        var s = Run(p, At(101, 0.5, 99));
+        Assert.Equal(140, s.BoxLap);
+        Assert.False(p.NewPlan);
+    }
+
+    [Fact]
+    public void A_manual_box_lap_stays_at_the_line()
+    {
+        var (p, _) = AfterRefuelAtLap100();
+        p.Adjust(+1);
+        Assert.Equal(141, Run(p, At(100, 0, 98, t: 5000)).BoxLap);
+        var s = Run(p, Line(101, 93.5)); // the automatic value would be 101 + floor(93 / 2.37 − 1) = 139
+        Assert.Equal(141, s.BoxLap);
+        Assert.True(s.BoxLapManual);
+
+        p.BackToAuto();
+        s = Run(p, At(101, 0.1, 93.3));
+        Assert.Equal(101 + (int)Math.Floor(92.8 / 2.37 - 0.9), s.BoxLap);
+        Assert.Equal(139, s.BoxLap);
+        Assert.False(s.BoxLapManual);
+    }
+
+    [Fact] // Review Focus 1: a refuelled stop ends the driver's X
+    public void A_manual_box_lap_ends_with_a_refuelled_stop()
+    {
+        var (p, _) = AfterRefuelAtLap100();
+        p.Adjust(-10);
+        Assert.True(Run(p, At(100, 0.1, 97.8)).BoxLapManual); // 130, manual
+        var outLap = At(130, 0.3, 90);
+        outLap.RefuelledThisStop = true;
+        Run(p, outLap);
+        var line = At(131, 0, 88);
+        line.CrossedLine = line.RefuelledThisStop = true;
+        var s = Run(p, line);
+        Assert.Equal(131 + (int)Math.Floor(87.5 / 2.37 - 1), s.BoxLap);
+        Assert.False(s.BoxLapManual);
     }
 
     [Fact] // the race start chooses X again (as a refuelled pit exit does)

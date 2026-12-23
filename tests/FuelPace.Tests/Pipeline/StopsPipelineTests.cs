@@ -123,12 +123,11 @@ public class StopsPipelineTests
         }
         Assert.True(longest <= SignalHysteresis.HoldSeconds, $"NOT FEASIBLE shown for {longest} s in stops mode");
 
-        // V31-7: at 2.75 L/lap the box lap fell (BOX ↓) instead of the panel going PIT.
-        var down = d.First((f, s) => s.Stops.Pills.HasFlag(StopsPills.BoxDown));
-        Assert.True(down.S.Stops.BoxLap < entry.S.Stops.BoxLap);
-        // DP7: BOX ↓ goes at the next line crossing, unless X fell again on that run
-        int k = d.Pubs.FindIndex(x => x.F.Lap > down.F.Lap);
-        Assert.True(!d.Pubs[k].S.Stops.Pills.HasFlag(StopsPills.BoxDown) || d.Pubs[k].S.Stops.BoxLap < d.Pubs[k - 1].S.Stops.BoxLap);
+        // Feedback 2026-12-22 (D2): at 2.75 L/lap the line crossings move the automatic box lap earlier, before the panel
+        // could go PIT (V31-7's mid-lap drop, BOX ↓, is covered by the planner's unit tests).
+        var earlier = d.First((f, s) => Pos(f) > Pos(entry.F) && f.Lap < 34 && s.Stops.BoxLap < entry.S.Stops.BoxLap);
+        Assert.False(earlier.S.Stops.BoxLapManual);
+        Assert.Equal(AutoBoxLap(earlier.F, earlier.S.Stops.PlanMeanL), earlier.S.Stops.BoxLap);
 
         // DP4: on pit road the page 2 keeps the Lr of the last run outside INATIVO and the fuel of the moment.
         var lastOnTrack = d.Where((f, s) => !f.OnPitRoad && f.Lap == 34).Last();
@@ -154,8 +153,13 @@ public class StopsPipelineTests
         Assert.False(line.S.Stops.Outlook.Stints.LastIsCurrent);
         Assert.Equal(line.S.Stops.Outlook.Stints.S0, line.S.Stops.PlanMeanL, 5);
         Assert.InRange(line.S.Stops.PlanMeanL, 2.4, 2.75);
-        // … and keeps it for the stint
-        Assert.All(d.Where((f, s) => Pos(f) > Pos(line.F)), x => Assert.Equal(line.S.Stops.BoxLap, x.S.Stops.BoxLap));
+        // … then, D2, an automatic X is the automatic value at every crossing and stays put mid-lap
+        foreach (var lap in d.Where((f, s) => Pos(f) > Pos(line.F)).GroupBy(x => x.F.Lap))
+        {
+            var first = lap.First();
+            Assert.Equal(AutoBoxLap(first.F, first.S.Stops.PlanMeanL), first.S.Stops.BoxLap);
+            Assert.All(lap, x => Assert.Equal(first.S.Stops.BoxLap, x.S.Stops.BoxLap));
+        }
 
         // §6.4: two stints by now, the current one last.
         var last = d.Pubs[^1].S.Stops.Outlook.Stints;
