@@ -25,6 +25,8 @@ public record struct RaceView
     public float MinusOneTarget;
     public sbyte MinusOnePct;
     public bool MinusOneFeasible;
+    /// <summary>Feedback 2026-12-22 (D5): one stop less is the plan: L2 reads "META −1 PARADA".</summary>
+    public bool MinusOneIsGoal;
     public short GainS, CostS;
 
     /// <summary>L3 (§6.3): the pit window in laps from now (-1 = "—") and the next fill.</summary>

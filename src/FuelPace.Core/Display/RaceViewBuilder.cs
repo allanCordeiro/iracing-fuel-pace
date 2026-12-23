@@ -65,6 +65,7 @@ public static class RaceViewBuilder
             v.MinusOnePct = double.IsNaN(o.MinusOnePct) ? (sbyte)0
                 : (sbyte)Math.Clamp(-(int)Math.Round(o.MinusOnePct, MidpointRounding.AwayFromZero), -127, 127);
             v.MinusOneFeasible = o.MinusOneFeasible;
+            v.MinusOneIsGoal = o.MinusOneIsGoal;
             // "vale a pena?" only with the ✓ and both numbers known
             if (o.MinusOneFeasible && !double.IsNaN(o.GainS) && !double.IsNaN(o.CostS))
             {

@@ -509,8 +509,11 @@ public sealed class TelemetryPipeline : ILapSink
             PitLossS = ctx?.Profile?.PitLossSec ?? double.NaN, SplashMarginLaps = stopsCfg.SplashMarginLaps,
             PitLaneLossS = ctx?.Profile?.PitLaneLossSec ?? double.NaN, PitServiceS = ctx?.Profile?.PitServiceSec ?? double.NaN,
             RefuelLps = ctx?.Profile?.RefuelRateLps ?? double.NaN,
-            // §6.3: the splash is capped by the room in the tank at X: cap − (C − Lr_stint × MÉD)
-            FreeTankAtBoxL = stops.Mode == PlanMode.Stops ? cap - Math.Max(0, f.FuelLevel - stops.BoxLapsRemaining * planMean) : double.NaN,
+            // §6.3: the room in the tank at X, at the plan's burn (D5): cap − (C − Lr_stint × c)
+            FreeTankAtBoxL = stops.Mode == PlanMode.Stops
+                ? cap - Math.Max(0, f.FuelLevel - stops.BoxLapsRemaining * FirstKnown(stops.PlanFuelL, planMean, double.NaN))
+                : double.NaN,
+            GoalStops = stops.GoalStops,
             IsEstimate = input.Inactive ? _outlookEstimate : flag.TargetIsEstimate,
             Stints = _stint.History,
         };

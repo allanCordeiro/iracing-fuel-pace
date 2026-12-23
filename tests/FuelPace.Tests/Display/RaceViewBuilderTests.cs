@@ -46,6 +46,22 @@ public sealed class RaceViewBuilderTests
         Assert.Equal(NextFill.Full, v.Next);
     }
 
+    [Fact] // feedback 2026-12-22 (D5): L2 says when one stop less is already the plan
+    public void Minus_one_line_carries_the_goal()
+    {
+        var o = Many(); o.MinusOneFeasible = true; o.MinusOneIsGoal = true;
+        Assert.True(RaceViewBuilder.Build(WithOutlook(o)).MinusOneIsGoal);
+        o.MinusOneIsGoal = false;
+        Assert.False(RaceViewBuilder.Build(WithOutlook(o)).MinusOneIsGoal);
+    }
+
+    [Fact] // Daytona's last stop: 5.75 L → PRÓX 6 L
+    public void Daytona_last_splash_shows_six_liters()
+    {
+        var o = Many(); o.Stops = 1; o.Next = NextFill.Liters; o.NextLiters = 5.7524;
+        Assert.Equal((short)6, RaceViewBuilder.Build(WithOutlook(o)).NextLiters);
+    }
+
     [Fact] // the learned pit loss, whole seconds, shown even without the rest of the outlook; unknown → -1
     public void Pit_loss_is_whole_seconds_and_needs_nothing_else()
     {

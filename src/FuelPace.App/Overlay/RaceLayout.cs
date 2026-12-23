@@ -199,7 +199,9 @@ public static class RaceLayout
             var ink = v.MinusOneFeasible ? GlanceTheme.Text : GlanceTheme.Label; // ✗: the whole line is grey
             Span<char> buf = stackalloc char[32];
             float x = _xl;
-            x += T("−1 PARADA", FontRole.Label, 600, L2LabelFont, L1LabelSpacing, GlanceTheme.Label, x, bl) + RunGap * k;
+            // feedback 2026-12-22 (D5): "META" when one stop less is already the plan
+            x += T(v.MinusOneIsGoal ? "META −1 PARADA" : "−1 PARADA", FontRole.Label, 600, L2LabelFont, L1LabelSpacing,
+                GlanceTheme.Label, x, bl) + RunGap * k;
 
             int n = Tilde(v.IsEstimate, buf, 0);
             n += NumberFormat.Fixed(v.MinusOneTarget, 2, buf[n..]);

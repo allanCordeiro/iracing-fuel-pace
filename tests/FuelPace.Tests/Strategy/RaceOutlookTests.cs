@@ -151,17 +151,65 @@ public class RaceOutlookTests
         Assert.Equal(1, o.Stops);
     }
 
-    [Fact] // §6.3: the final splash never asks for more than the free tank space estimated at the box lap
-    public void Splash_is_capped_by_free_tank_at_box()
+    [Fact] // §6.3 and feedback 2026-12-22 (D5): a splash the free tank at the box lap cannot take is a full fill
+    public void Splash_capped_by_the_tank_is_full()
     {
         var i = Fixture(81, 60);
         i.FreeTankAtBoxL = 50;
         var o = RaceOutlookCalculator.Compute(i);
-        Assert.Equal(NextFill.Liters, o.Next);
-        Assert.Equal(50, o.NextLiters, 9);
+        Assert.Equal(NextFill.Full, o.Next);
+        Assert.True(double.IsNaN(o.NextLiters));
 
-        i.FreeTankAtBoxL = 80; // room for the whole splash: uncapped
-        Assert.Equal(64.07, RaceOutlookCalculator.Compute(i).NextLiters, 9);
+        i.FreeTankAtBoxL = 80; // room for the whole splash: its liters
+        o = RaceOutlookCalculator.Compute(i);
+        Assert.Equal(NextFill.Liters, o.Next);
+        Assert.Equal(64.07, o.NextLiters, 9);
+    }
+
+    /// <summary>Daytona: res 0.5, U 45.5, MÉD 2.63, lim 2.4722, margin 1, free tank at the box 43, on the line.</summary>
+    static OutlookInput Daytona(double fuelL, double lapsToFlag, int goalStops, double meanL = 2.63) => new()
+    {
+        FuelL = fuelL, ReserveL = 0.5, UsableTankL = 45.5, LapsToFlag = lapsToFlag, MeanL = meanL, LapDistPct = 0,
+        FeasibleMinL = 2.4722, FuelVsTimeB = double.NaN, PitLossS = double.NaN, SplashMarginLaps = 1,
+        FreeTankAtBoxL = 43, PitLaneLossS = double.NaN, PitServiceS = double.NaN, RefuelLps = double.NaN,
+        Stints = StintHistory.None, GoalStops = goalStops,
+    };
+
+    [Fact] // D5: the next fill follows the planner's goal, and L2 says the plan is already one stop less
+    public void Next_fill_follows_the_goal()
+    {
+        var o = RaceOutlookCalculator.Compute(Daytona(36.04, 32, goalStops: 1));
+        Assert.Equal(2, o.Stops);
+        Assert.Equal(48.62, o.NeedL, 9);
+        Assert.Equal(NextFill.Full, o.Next); // 48.62 + 2.63 does not fit in 43: the tank fills
+        Assert.True(o.MinusOneIsGoal);
+
+        o = RaceOutlookCalculator.Compute(Daytona(36.04, 32, goalStops: 2));
+        Assert.Equal(NextFill.Full, o.Next);
+        Assert.False(o.MinusOneIsGoal);
+
+        o = RaceOutlookCalculator.Compute(Daytona(36.04, 32, goalStops: -1)); // no goal: P, as before
+        Assert.Equal(NextFill.Full, o.Next);
+        Assert.False(o.MinusOneIsGoal);
+    }
+
+    [Fact] // D5: a goal above P (one decided before a lighter lap) never asks for more stops than P
+    public void A_goal_above_p_follows_p()
+    {
+        var o = RaceOutlookCalculator.Compute(Daytona(2.53, 2.04, goalStops: 2, meanL: 2.56));
+        Assert.Equal(1, o.Stops);
+        Assert.Equal(NextFill.Liters, o.Next);
+        Assert.False(o.MinusOneIsGoal);
+    }
+
+    [Fact] // the stop at the end of Daytona's lap 33: 2.53 L, 2.04 laps to go at 2.56 → PÔR 6 L
+    public void Daytona_last_splash_is_six_liters()
+    {
+        var o = RaceOutlookCalculator.Compute(Daytona(2.53, 2.04, goalStops: 1, meanL: 2.56));
+        Assert.Equal(1, o.Stops);
+        Assert.Equal(NextFill.Liters, o.Next);
+        Assert.Equal(2.04 * 2.56 - 2.03 + 2.56, o.NextLiters, 9); // need 3.19 + one lap of margin = 5.75
+        Assert.Equal(6, (int)Math.Ceiling(o.NextLiters));
     }
 
     [Fact] // the learned pit loss goes to page 2 as it is, with or without the rest of the outlook

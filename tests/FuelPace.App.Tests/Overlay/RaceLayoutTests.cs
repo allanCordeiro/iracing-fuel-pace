@@ -140,6 +140,22 @@ public sealed class RaceLayoutTests
         Assert.DoesNotContain(Texts(Build(noData)), x => x.Text.StartsWith("ganha"));
     }
 
+    [Fact] // feedback 2026-12-22 (D5): "META −1 PARADA" when one stop less is the plan; the rest of the line unchanged
+    public void L2_says_meta_when_one_stop_less_is_the_plan()
+    {
+        var v = Many(); v.MinusOneFeasible = true; v.MinusOneTarget = 2.54f; v.MinusOnePct = -3; v.MinusOneIsGoal = true;
+        var d = Build(v);
+        Assert.True(Has(d, "META −1 PARADA"));
+        Assert.False(Has(d, "−1 PARADA"));
+        Assert.True(Has(d, "2.54") && Has(d, "−3%") && Has(d, "✓"));
+        Assert.True(Text(d, "META −1 PARADA").X + Width("META −1 PARADA", Text(d, "META −1 PARADA")) < Text(d, "2.54").X);
+
+        v.MinusOneIsGoal = false;
+        d = Build(v);
+        Assert.True(Has(d, "−1 PARADA"));
+        Assert.False(Has(d, "META −1 PARADA"));
+    }
+
     [Fact]
     public void L2_is_gone_with_no_stop_to_remove_and_the_panel_shrinks()
     {
@@ -255,6 +271,7 @@ public sealed class RaceLayoutTests
         var v = Many();
         v.Stops = 99; v.StopsExact = 99.9f; v.NeedL = 9999; v.IsEstimate = true;
         v.MinusOneFeasible = true; v.MinusOneTarget = 9.99f; v.MinusOnePct = -99; v.GainS = 999; v.CostS = 999;
+        v.MinusOneIsGoal = true; // "META −1 PARADA" (feedback 2026-12-22)
         v.WindowOpensIn = 999; v.WindowClosesIn = 999; v.Next = NextFill.Liters; v.NextLiters = 9999;
         v.Stint0 = 9.99f; v.Stint1 = 9.99f; v.Stint2 = 9.99f; v.Stint3 = 9.99f; v.StintCount = 4;
         foreach (var open in new[] { false, true })

@@ -41,6 +41,8 @@ public struct RaceOutlook
     public int Stops, WindowOpensIn, WindowClosesIn;
 
     public bool MinusOneFeasible, WindowOpen;
+    /// <summary>Feedback 2026-12-22 (D5): the planner's goal is P − 1: L2 is the plan ("META"), not only a note.</summary>
+    public bool MinusOneIsGoal;
     /// <summary>The numbers that depend on Lr rest on an estimated lap time (caution): drawn with "~".</summary>
     public bool IsEstimate;
     /// <summary>False: nothing to show (no Lr, no MÉD or no usable tank); every number is "—".</summary>

@@ -14,6 +14,10 @@ public struct OutlookInput
 
     public bool IsEstimate;
     public StintHistory Stints;
+
+    /// <summary>Feedback 2026-12-22 (D5): the planner's goal (<see cref="StopsState.GoalStops"/>); below 1 (-1 unknown, or
+    /// the default 0) the next fill follows P, as before.</summary>
+    public int GoalStops;
 }
 
 /// <summary>PRD v3.1 §6: Need, P, P_exato, ALVO_{P−1}, the pit window, the next fill and the stint history. Pure and
@@ -36,7 +40,7 @@ public static class RaceOutlookCalculator
         o.LapsToFlag = lr;
         o.NeedL = Math.Max(0, burn - usable);
         o.StopsExact = o.NeedL / u;
-        o.Stops = StopsMath.Ceil(o.StopsExact);
+        o.Stops = StintPlanner.StopsFor(usable, lr, mean, u);
 
         if (o.Stops == 0)
         {
@@ -49,6 +53,9 @@ public static class RaceOutlookCalculator
         o.MinusOneTargetL = (usable + (o.Stops - 1) * u) / lr;
         o.MinusOnePct = 100 * (mean - o.MinusOneTargetL) / mean;
         o.MinusOneFeasible = StopsMath.Round2(o.MinusOneTargetL) >= StopsMath.Round2(i.FeasibleMinL);
+        // D5: the planner's goal, never above P (a goal decided before a lighter lap)
+        int goal = i.GoalStops >= 1 ? Math.Min(i.GoalStops, o.Stops) : o.Stops;
+        o.MinusOneIsGoal = goal == o.Stops - 1;
         if (o.MinusOneFeasible && !double.IsNaN(i.FuelVsTimeB) && !double.IsNaN(i.PitLossS))
         {
             // a stop less saves its lane and service; the fuel goes in anyway in the other stops
@@ -62,14 +69,15 @@ public static class RaceOutlookCalculator
         o.WindowClosesIn = StopsMath.Floor(usable / mean - (1 - i.LapDistPct)) + 1;
         o.WindowOpen = o.WindowOpensIn <= 0;
 
-        if (o.Stops >= 2)
+        // D5: the stops of the goal. The final splash is what is missing plus the margin; one the tank cannot take at the
+        // box lap fills it (CHEIO).
+        double splash = o.NeedL + i.SplashMarginLaps * mean;
+        if (goal >= 2 || i.FreeTankAtBoxL < splash)
             o.Next = NextFill.Full;
         else
         {
-            // The final splash: what is missing plus the margin, never more than the tank can take at the box lap.
             o.Next = NextFill.Liters;
-            o.NextLiters = o.NeedL + i.SplashMarginLaps * mean;
-            if (i.FreeTankAtBoxL < o.NextLiters) o.NextLiters = Math.Max(0, i.FreeTankAtBoxL);
+            o.NextLiters = splash;
         }
 
         // 2026-12-01: the next stop's time: the service plus the liters over the refuel rate in the stall, the lane on top
