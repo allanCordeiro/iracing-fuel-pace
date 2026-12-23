@@ -142,6 +142,11 @@ public class ReplayCliTests
             Assert.Equal(0, ReplayCli.Run([path, "--profiles", profiles], auto));
             Assert.Contains("  PARADAS ", auto.ToString());
             Assert.Contains("box em ", auto.ToString());
+            // feedback 2026-12-22 (D6): the goal, the plan's L/lap and the NO BOX line
+            var line = auto.ToString().Split('\n').First(l => l.StartsWith("  PARADAS "));
+            Assert.Contains("  meta ", line);
+            Assert.Contains("  c ", line);
+            Assert.Contains("  NO BOX ", line);
         }
         finally
         {

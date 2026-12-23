@@ -252,6 +252,7 @@ public static class ReplayCli
                 string line = v.Decision switch
                 {
                     DecisionKind.Economize => $"ECONOMIZE {value} L/v",
+                    DecisionKind.Ok when v.DecisionIsBoxLaps => $"OK  BOX EM {value} v",
                     DecisionKind.Ok => $"OK  folga {value} L",
                     _ => $"PIT  faltam {value} L",
                 };
@@ -265,7 +266,16 @@ public static class ReplayCli
                 var o = st.Outlook;
                 string stops = o.Available && o.Stops >= 0 ? $"{o.Stops} ({o.StopsExact.ToString("F2", Inv)})" : "—";
                 string manual = st.BoxLapManual ? " manual" : "";
-                w.WriteLine($"  PARADAS {stops}  box em {N(OverlayText.Laps, st.BoxLapsRemaining)} v (X {st.BoxLap}{manual})  MÉD plano {PerLap(st.PlanMeanL)}");
+                // feedback 2026-12-22 (D6): the goal, the plan's L/lap and page 1's NO BOX line
+                string goal = st.GoalStops >= 0 ? st.GoalStops.ToString(Inv) : "—";
+                string noBox = v.NoBox switch
+                {
+                    NoBoxKind.Liters => $"PÔR {(v.NoBoxIsEstimate ? "~" : "")}{v.NoBoxLiters.ToString("F0", Inv)} L",
+                    NoBoxKind.Full => "CHEIO",
+                    _ => "—",
+                };
+                w.WriteLine($"  PARADAS {stops}  box em {N(OverlayText.Laps, st.BoxLapsRemaining)} v (X {st.BoxLap}{manual})  MÉD plano {PerLap(st.PlanMeanL)}"
+                    + $"  meta {goal}  c {PerLap(st.PlanFuelL)}  NO BOX {noBox}");
             }
         }
 

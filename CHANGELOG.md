@@ -15,9 +15,14 @@ Especificação: [`docs/PRD-v3.1-paradas.md`](docs/PRD-v3.1-paradas.md). Decisõ
 - **Página 1 · Stint:** alvo até a volta de box, `[BOX] em 41.0` na última linha com o chip neutro, âmbar (3 voltas) ou
   vermelho (`BOX esta volta`), e `+1 v −0.05` no azul (quanto economizar para esticar uma volta). Comandos **+1 / −1 volta**
   e **volta de box automática**; pílulas `MÁX`, `BOX ↓`, `JANELA`, `PIT? AMARELA` e `+1 PARADA`.
-- No modo com paradas a folga diz `FOLGA ATÉ O BOX`, e com uma parada restante a página 1 mostra `FIM: FALTAM 5.4 L`: o que
-  ainda falta de combustível para a bandeirada.
-- O log normal registra o plano duas vezes por volta (`LapPlan`): combustível, volta de box, folga e o que falta até o fim.
+- No modo com paradas o azul diz `OK BOX EM 3.4 v` (as voltas até o box), e embaixo da última linha a página 1 diz quanto pôr
+  no box, o mesmo número do `PRÓX` da página 2: `NO BOX: PÔR 6 L · ÚLTIMA PARADA`, `NO BOX: CHEIO · MAIS 2` ou
+  `NO BOX: CHEIO · ÚLTIMA PARADA`.
+- O overlay planeja sozinho **uma parada a menos** quando a economia para isso está dentro do limite: o box vai para a volta
+  que a meta pede, o vermelho pede a economia e a página 2 marca `META −1 PARADA`. A meta cai (com `BOX ↓`) depois de uma
+  volta fora de alcance.
+- O log normal registra o plano duas vezes por volta (`LapPlan` e `LapGoal`): combustível, volta de box, folga, o que falta
+  até o fim, a meta de paradas e o número da linha `NO BOX`.
 - **Página 2 · Prova:** paradas que faltam (`PARADAS 7 (6.6)`), combustível a comprar, economia para tirar uma parada
   (`−1 PARADA 2.19 −8% ✗`, e se vale a pena), janela de pit, quanto pôr na próxima parada (`CHEIO` ou o splash final) e o
   consumo dos últimos stints. Pílula `P2`.
@@ -37,6 +42,11 @@ Especificação: [`docs/PRD-v3.1-paradas.md`](docs/PRD-v3.1-paradas.md). Decisõ
 - O `settings.json` passa para o esquema 3; o arquivo da v3 é migrado sozinho, com uma cópia em `settings.json.bak`.
 
 ### Corrigido
+- A volta de box automática é refeita a cada passagem pela linha (menos quando o piloto a escolheu com ±1): escolhida na
+  largada com a média do treino, ela ficava 1–2 voltas cedo a prova inteira.
+- O "mínimo possível" segue o consumo da própria corrida quando ele é menor que o do treino: o piloto não fica preso em
+  `−1 PARADA ✗` andando abaixo do mínimo do treino.
+- Um splash final que não cabe no tanque passa a dizer `CHEIO`, em vez dos litros que cabem.
 - A entrada do pit podia ser aprendida como a posição do box ao entrar no carro. Um valor salvo por uma versão anterior é
   descartado e aprendido de novo na próxima parada.
 

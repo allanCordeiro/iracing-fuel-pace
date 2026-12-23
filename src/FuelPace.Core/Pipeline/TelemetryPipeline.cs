@@ -529,12 +529,12 @@ public sealed class TelemetryPipeline : ILapSink
         long versionBefore = Overlay.Version;
         Overlay.Publish(in s, in view, in raceView);
         EmitStrategyDiagnostics(in shownInput, in s, baseline, cfg, versionBefore);
-        if (!input.Inactive) EmitLapPlan(in f, in s, cfg, crossed);
+        if (!input.Inactive) EmitLapPlan(in f, in s, in view, cfg, crossed);
     }
 
     /// <summary>Feedback 2026-12-19: twice per lap (the line and half-way), what page 1 counts, so a bundle without debug
     /// shows the FOLGA and the plan behind it.</summary>
-    private void EmitLapPlan(in TelemetryFrame f, in OverlayState s, StrategyConfig cfg, bool crossed)
+    private void EmitLapPlan(in TelemetryFrame f, in OverlayState s, in GlanceView view, StrategyConfig cfg, bool crossed)
     {
         bool half = f.LapDistPct >= 0.5f && f.Lap != _halfLapLogged;
         if (half) _halfLapLogged = f.Lap;
@@ -544,6 +544,9 @@ public sealed class TelemetryPipeline : ILapSink
         ref readonly var o = ref s.Stops.Outlook;
         _log.Emit(DiagLevel.Info, DiagEvent.LapPlan, f.SessionTime, f.Lap, s.Stops.BoxLap,
             f.FuelLevel, f.FuelLevel - cfg.ReserveL - s.LapsRemaining * refL, o.LapsToFlag, o.Stops > 0 ? -o.NeedL : o.SpareL);
+        // feedback 2026-12-22 (D6): the goal, the plan's L/lap and what the NO BOX line says (-1 CHEIO, NaN no line)
+        double nextL = view.NoBox switch { NoBoxKind.Liters => view.NoBoxLiters, NoBoxKind.Full => -1, _ => double.NaN };
+        _log.Emit(DiagLevel.Info, DiagEvent.LapGoal, f.SessionTime, f.Lap, s.Stops.GoalStops, s.Stops.PlanFuelL, nextL);
     }
 
     /// <summary>DP5: hands the pending stint commands to the planner ("auto" first, then the net ±1 asked after it).</summary>

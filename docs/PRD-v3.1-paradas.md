@@ -93,9 +93,13 @@ Isso vale para qualquer prova com parada obrigatória por combustível, de 1h a 
 - A **volta de box `X`** é a volta em cuja passagem pela entrada do pit o piloto vai parar. Enquanto a posição da entrada do pit não for aprendida (§9), considera-se a linha de chegada.
 - `Lr_stint = (X − LapAtual) + (1 − LapDistPct)`: voltas daqui até o box.
 - **Valor automático:** o maior `X` que cabe no tanque: `X = LapAtual + floor(dá − (1 − LapDistPct))`, com `dá = (C − res) / MÉD`.
-- **Quando é calculado:** na primeira passagem pela linha depois de sair do pit com reabastecimento (`FuelLevel` subiu mais de 0,05 L no pit road) e na largada. Depois disso, **`X` fica fixo durante o stint**, para o alvo não ficar mudando. Ele só muda:
-  - quando o piloto pressiona **+1 volta / −1 volta** (§7.2);
+- **Quando é calculado** *(Allan, 2026-12-22: refeito a cada volta)*: ao entrar no modo com paradas, na largada, na primeira passagem pela linha depois de sair do pit com reabastecimento (`FuelLevel` subiu mais de 0,05 L no pit road) e **em toda passagem pela linha** fora do INATIVO, enquanto o `X` for automático. Assim o box acompanha o combustível que o piloto realmente gastou (em Daytona, o `X` escolhido na largada com a média do treino ficou 1–2 voltas cedo). No meio da volta o `X` não muda, menos:
+  - quando o piloto pressiona **+1 volta / −1 volta** (§7.2). Um `X` manual fica fixo, também nas passagens pela linha, até "voltar ao automático" ou uma parada com reabastecimento;
   - quando o estado do engine fica NÃO FACTÍVEL com o `X` atual (o piloto gastou mais do que podia): `X` cai automaticamente para o maior valor factível, e a pílula `BOX ↓` aparece por uma volta. *(decisão do Claude)*
+- **Meta de uma parada a menos** *(Allan, 2026-12-22: "pode escolher sozinho")*: com `P ≥ 2` e o `Lr` até a bandeirada conhecido, o planejador planeja `P − 1` paradas quando `ALVO_{P−1}` (§6.2) arredondado é ≥ `limite_factível` **e** existe uma volta de box inteira que mantém os dois lados no limite: a volta de abertura da janela para `P − 1` paradas com o alvo do stint factível, ou a última volta que `c` cobre com as `P − 1` paradas seguintes factíveis *(decisão do Claude, pelo replay de Daytona)*. O consumo do plano é `c = ALVO_{P−1}` com a meta, senão `c = MÉD`.
+  - Com a meta, `X` vai para a volta de abertura da janela para `P − 1` paradas (a volta depois da última que `c` cobre) quando ela é factível, senão para a última que `c` cobre. Parar uma fração de volta cedo deixa combustível que o tanque cheio não guarda.
+  - A meta é decidida nas passagens pela linha. Ela cai depois de uma volta inteira fora de alcance (com folga de 0,1 volta para onde a linha é amostrada): `X` volta ao cálculo com o `MÉD` e a pílula `BOX ↓` aparece até a próxima passagem. Um `X` manual não muda com a meta.
+- **Limite factível pela corrida** *(Allan, 2026-12-22)*: `limite_factível = min(MÉD_baseline × (1 − s), mín_baseline, MÉD_corrida × (1 − s))`. A `MÉD_corrida` é a do stint com pelo menos 3 voltas válidas, senão a do stint anterior. O termo só afrouxa o limite (em Daytona, o piloto andou a corrida inteira abaixo do "mínimo possível" do treino).
 - O `+1` só é aceito se o novo `ALVO` for ≥ `limite_factível`. Senão, o comando é ignorado e a pílula `MÁX` aparece por 2 s.
 - **Último stint** *(decisão do Allan, 2026-11-30)*: `box em` nunca passa de `faltam`. `Lr_stint` é limitado ao `Lr` até a bandeirada (no alvo, no `+1 v` e na queda automática); o `X` fica onde está. Um `+1` que levaria a volta de box para depois da bandeirada é recusado com `MÁX`.
 - **±1 na volta de saída** *(decisão do Allan, 2026-11-30)*: depois de uma parada com reabastecimento, um ±1 antes da primeira passagem pela linha congela o `X` como manual. A passagem pela linha não o recalcula; só o comando "voltar ao automático" devolve o `X` automático.
@@ -109,11 +113,12 @@ No modo com paradas:
 
 ```
 ┌──────────────────────────────────────────┐
-│█ [OK] FOLGA 0.3 L             +1 v −0.05 █│  F1
+│█ [OK] BOX EM 41.0 v           +1 v −0.05 █│  F1
 │   ◄──────────────┼▮╎────────────────►    │  F2 (centro = ALVO do stint)
 │   VOLTA 2.37   ÚLT 2.38   MÉD 2.37       │  F3
 │  ─────────────────────────────────────── │
 │   98.0 L · [BOX] em 41.0         ATÉ 2.38 │  F4
+│  NO BOX: PÔR 6 L · ÚLTIMA PARADA         │  linha NO BOX (âmbar)
 └──────────────────────────────────────────┘
                                 ● REC 4/9  JANELA
 ```
@@ -121,8 +126,8 @@ No modo com paradas:
 | Elemento | Conteúdo |
 |---|---|
 | F1 | mesmos estados e regras da v3 (AZUL `OK FOLGA`, VERMELHO `ECONOMIZE`), calculados com `L_rest = Lr_stint` |
-| F1, rótulo no AZUL *(Allan, 2026-12-19)* | `FOLGA` / `ATÉ O BOX`, em duas linhas: a folga é até a volta de box, não até a bandeirada. No modo corrida continua `FOLGA` |
-| Linha `FIM: FALTAM {N.N} L` *(Allan, 2026-12-19)* | embaixo do F4, em âmbar, no AZUL e no VERMELHO, quando falta **uma** parada (`P = 1`): o `Need` (§4.2) arredondado para cima a 0,1; `~` sob amarela |
+| F1 no AZUL *(Allan, 2026-12-22; substitui o `FOLGA` / `ATÉ O BOX` de 2026-12-19)* | `OK BOX EM {N.N} v`: as mesmas voltas do chip `[BOX] em`, arredondadas para cima a 0,1. Uma folga em litros até o box se lia como folga até a bandeirada. No modo corrida continua `OK FOLGA x L` |
+| Linha `NO BOX` *(Allan, 2026-12-22; substitui o `FIM: FALTAM` de 2026-12-19)* | embaixo do F4, em âmbar, no AZUL e no VERMELHO, sempre que há uma próxima parada: `NO BOX: PÔR {N} L · ÚLTIMA PARADA` (o splash final, `N` = o `PRÓX` da página 2, `~` sob amarela), `NO BOX: CHEIO · MAIS {k}` (`k` = as paradas da meta depois desta) ou `NO BOX: CHEIO · ÚLTIMA PARADA`. Um número só para "quanto pôr": em Daytona o piloto leu `FIM: FALTAM 3.2` (sem margem), pôs 2 L e ficou sem combustível. Com os litros mais largos (`~999 L`) a 1x, o texto encurta para `· ÚLTIMA` |
 | F1, complemento no AZUL (novo) | `+1 v −{d}`: quanto baixar por volta para esticar o stint uma volta. `d = ref − (C − res) / (Lr_stint + 1)`, com 2 casas. Só aparece se `(C − res) / (Lr_stint + 1) ≥ limite_factível` |
 | F2 | igual à v3, com o centro no `ALVO` do stint |
 | F4 | `{COMB} L · [BOX] em {N.N}` e `ATÉ/ALVO {A}` à direita, sempre a 12 px, sem `dá` *(decisão do Allan, 2026-11-30; §3)*. O chip `[BOX]` ocupa o lugar de `faltam` |
@@ -166,7 +171,7 @@ Mesmo painel de ~300 × 120 px, com as mesmas fontes, paleta e opacidade. Quatro
 - **Vale a pena?** (só com `✓` e se houver dados): `ganha {pitLoss} s · custa ~{c} s`, com `c = b × (MÉD − ALVO_{P−1}) × Lr` (`b` é a inclinação da regressão consumo × tempo da §6.4 da v2.1). Sem `fuelVsTime` ou sem `pitLoss` aprendido (§9), só o `✓`.
 - Some com `P = 0`.
 
-Na v3.1, essa linha é informativa. Se o piloto decidir tentar, ele usa o `+1 v` da página 1 stint a stint. Ter "−1 parada" como meta do overlay fica em aberto (§11).
+Quando o planejador já planeja uma parada a menos (§4.3, *Allan, 2026-12-22*), a linha ganha o prefixo `META` (`META −1 PARADA 2.54 −3% ✓`): o plano já é esse, não é só uma informação.
 
 ### 6.3 L3 · Janela de pit e próxima parada
 - **Janela**, contada em voltas a partir de agora:
@@ -174,8 +179,10 @@ Na v3.1, essa linha é informativa. Se o piloto decidir tentar, ele usa o `+1 v`
   - fecha em `floor(dá − (1 − LapDistPct)) + 1`: a última volta que o tanque cobre.
   - Formato `JANELA {abre}–{fecha} v`. Aberta: `JANELA ABERTA · fecha em {n} v`. Com a abertura ≤ 0, a janela já está aberta.
 - **Próxima parada:**
-  - `P ≥ 2`: `PRÓX: CHEIO`.
-  - `P = 1` (próxima é a última): `PRÓX: {ceil(Need + margem × MÉD)} L`, com margem padrão de 1 volta (CFG-V31-04), limitado ao espaço livre no tanque estimado na volta `X`. Esse é o splash final.
+  - Conta as paradas da meta (§4.3) *(Allan, 2026-12-22)*, nunca mais que `P`.
+  - Meta ≥ 2: `PRÓX: CHEIO`.
+  - Meta = 1 (próxima é a última): `PRÓX: {ceil(Need + margem × MÉD)} L`, com margem padrão de 1 volta (CFG-V31-04). Esse é o splash final. Se ele não cabe no espaço livre no tanque estimado na volta `X` (calculado com o consumo do plano `c`), o tanque enche: `PRÓX: CHEIO`.
+  - O mesmo número vai para a linha `NO BOX` da página 1 (§5).
 
 ### 6.4 L4 · Consumo por stint
 - `STINTS` com o `L/v` médio das voltas válidas dos últimos 4 stints desta prova, da esquerda para a direita, e o atual marcado com `*`.
@@ -270,10 +277,10 @@ tools/FuelPace.Preview             ← ALTERADO · gera também p1-stint.svg e p
 
 | # | Tema | Proposta |
 |---|---|---|
-| V31-D1 | Usar "−1 parada" como meta da página 1 | Fora da v3.1. Candidato para depois do teste em pista. |
+| V31-D1 | Usar "−1 parada" como meta da página 1 | **Resolvido** *(Allan, 2026-12-22)*: o planejador escolhe sozinho a meta `P − 1` (§4.3). |
 | V31-D2 | Combustível do colega quando você está fora do carro | v3.2, com compartilhamento opcional entre os apps do time (desligado por padrão, nada sai do PC sem o piloto ativar). Alternativa offline: estimativa por voltas desde a última parada, marcada com `~`. |
 | V31-D3 | Hipótese de tanque cheio em toda parada | Quem faz paradas parciais de propósito vê `P` pessimista. Aceito na v3.1. |
-| V31-D4 | `X` fixo durante o stint | Pode parecer rígido. Alternativa: recalcular a cada volta enquanto o piloto não usar ±1. Ver no teste. |
+| V31-D4 | `X` fixo durante o stint | **Resolvido** *(Allan, 2026-12-22)*: recalculado a cada passagem pela linha enquanto o piloto não usar ±1 (§4.3). |
 | V31-R1 | Nomes `DriverCarFuelMaxLtr` / `DriverCarMaxFuelPct` | Confirmado: o `SessionInfoParser` já lê os dois (`SessionInfo.TankCapacityL`). Se faltarem, usar CFG-V31-05 manual. |
 | V31-R2 | Pit entry antes da linha | Até o `pitEntryPct` ser aprendido, `Lr_stint` fica pessimista em uma fração de volta. Aceitável. |
 | V31-R3 | Arredondamento na fronteira (ex.: 1,325) | Arredondar a 0,01 em `decimal` ou com tolerância, nunca direto no `double`, para que os testes não dependam do erro de ponto flutuante. |
@@ -288,7 +295,7 @@ Fixture: `res = 0,5`, `cap = 100` → `U = 99,5`, `MÉD = ref = 2,37`, `lim = 2,
 
 **V31-2 · Página 1 no modo com paradas (`C = 98,0`):**
 - `dá 41.1 v` (41,139); `X = 140`; `Lr_stint = 41` → `box em 41.0`, chip neutro.
-- `ALVO = 97,5 / 41 = 2,378` → `ATÉ 2.38`; AZUL `OK FOLGA 0.3 L` (`97,5 − 41 × 2,37 = 0,33`).
+- `ALVO = 97,5 / 41 = 2,378` → `ATÉ 2.38`; AZUL `OK BOX EM 41.0 v` (até 2026-12-22, `OK FOLGA 0.3 L`: `97,5 − 41 × 2,37 = 0,33`).
 - Complemento `+1 v −0.05` (`97,5 / 42 = 2,32`, e 2,32 ≥ 2,23).
 - Depois de `+1`: `X = 141`, `ALVO 2.32`, VERMELHO `ECONOMIZE 0.05 −2%`, marcador da barra em +5.
 - `+1` de novo: `X = 142`, `ALVO 2.27`, `ECONOMIZE 0.10 −4%`. `+1` mais uma vez: `97,5 / 44 = 2,216 → 2,22 < 2,23` → comando ignorado, pílula `MÁX`.

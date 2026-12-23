@@ -506,6 +506,25 @@ public class StopsPipelineTests
         }
         Assert.Equal(-1, plans[^1].I1); // race mode: no box lap
         Assert.True(plans[^1].D > 0);
+
+        // feedback 2026-12-22 (D6): each LapPlan has a LapGoal: the goal, the plan's L/lap and the NO BOX number (-1 CHEIO)
+        var goals = buf.Take(n).Where(r => r.Event == DiagEvent.LapGoal).ToList();
+        Assert.Equal(plans.Count, goals.Count);
+        int liters = 0;
+        foreach (var r in goals)
+        {
+            Assert.Contains(plans, x => x.SessionTime == r.SessionTime && x.I0 == r.I0);
+            int k = d.Pubs.FindIndex(x => x.F.SessionTime == r.SessionTime);
+            var (_, s) = d.Pubs[k];
+            var v = d.Views[k];
+            Assert.Equal(DiagLevel.Info, r.Level);
+            Assert.Equal(s.Stops.GoalStops, r.I1);
+            Assert.Equal(s.Stops.PlanFuelL, r.A, 6);
+            double nextL = v.NoBox switch { NoBoxKind.Liters => v.NoBoxLiters, NoBoxKind.Full => -1, _ => double.NaN };
+            Assert.Equal(nextL, r.B, 6);
+            if (v.NoBox == NoBoxKind.Liters) liters++;
+        }
+        Assert.True(liters > 10, $"NO BOX liters logged {liters} times");
     }
 
     // ---- StintTracker: the previous stint's mean (DP3) and the last four stints (§6.4)
