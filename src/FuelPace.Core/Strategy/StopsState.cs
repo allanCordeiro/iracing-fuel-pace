@@ -39,6 +39,9 @@ public struct RaceOutlook
 
     /// <summary>P (minimum stops) and the pit window in laps from now (§6.3). -1 = unknown.</summary>
     public int Stops, WindowOpensIn, WindowClosesIn;
+    /// <summary>Final review 1: the stops of the planner's goal for this P (page 2's PRÓX and page 1's NO BOX count them):
+    /// never above P, never below P − 1, P − 1 only when the planner's goal is one stop less.</summary>
+    public int GoalStops;
 
     public bool MinusOneFeasible, WindowOpen;
     /// <summary>Feedback 2026-12-22 (D5): the planner's goal is P − 1: L2 is the plan ("META"), not only a note.</summary>
@@ -55,7 +58,7 @@ public struct RaceOutlook
         LapsToFlag = double.NaN, NeedL = double.NaN, StopsExact = double.NaN, SpareL = double.NaN, MinusOneTargetL = double.NaN,
         MinusOnePct = double.NaN, GainS = double.NaN, CostS = double.NaN, NextLiters = double.NaN,
         PitLossS = double.NaN, NextStopS = double.NaN, NextBoxS = double.NaN,
-        Stops = -1, WindowOpensIn = -1, WindowClosesIn = -1,
+        Stops = -1, GoalStops = -1, WindowOpensIn = -1, WindowClosesIn = -1,
         Next = NextFill.None, Stints = StintHistory.None,
     };
 }
@@ -75,6 +78,9 @@ public struct StopsState
     /// <summary>Feedback 2026-12-22 (D3): the stops the plan makes, P or P − 1 (one stop less when its burn is feasible);
     /// -1 = unknown (race mode, no laps to the flag).</summary>
     public int GoalStops;
+
+    /// <summary>Final review 1: <see cref="GoalStops"/> is one stop less than the P seen when it was decided.</summary>
+    public bool GoalIsMinusOne;
 
     /// <summary>Feedback 2026-12-22 (D3): the plan's L/lap c, the one X is chosen with: ALVO_{P−1} with the goal P − 1,
     /// else MÉD. NaN in race mode.</summary>

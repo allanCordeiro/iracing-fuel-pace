@@ -116,7 +116,7 @@ public static class GlancePreviews
         // feedback 2026-12-22: page 1 says what to put in, page 2's PRÓX: 5.40 + one lap of margin (3.60) = PÔR 9 L
         last.Stops.Outlook = RaceOutlook.None with
         {
-            Available = true, Stops = 1, LapsToFlag = 8, NeedL = 5.40, Next = NextFill.Liters, NextLiters = 9.0,
+            Available = true, Stops = 1, GoalStops = 1, LapsToFlag = 8, NeedL = 5.40, Next = NextFill.Liters, NextLiters = 9.0,
         };
         last.Stops.GoalStops = 1;
         // feedback 2026-12-22 (Daytona, lap 4 on 36.04 L, 32 laps to go, U 45.5): one stop less is the plan at 2.53 L/lap;
@@ -129,10 +129,11 @@ public static class GlancePreviews
         meta.TargetL = 35.54 / 14;
         meta.Stops.BoxLapManual = false;
         meta.Stops.GoalStops = 1;
+        meta.Stops.GoalIsMinusOne = true;
         meta.Stops.PlanFuelL = (35.54 + 45.5) / 32;
         meta.Stops.Outlook = RaceOutlook.None with
         {
-            Available = true, Stops = 2, LapsToFlag = 32, NeedL = 48.62, Next = NextFill.Full, MinusOneIsGoal = true,
+            Available = true, Stops = 2, GoalStops = 1, LapsToFlag = 32, NeedL = 48.62, Next = NextFill.Full, MinusOneIsGoal = true,
             MinusOneFeasible = true, MinusOneTargetL = (35.54 + 45.5) / 32,
         };
         var race = new OverlayState

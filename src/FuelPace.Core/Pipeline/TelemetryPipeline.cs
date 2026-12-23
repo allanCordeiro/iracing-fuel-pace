@@ -513,7 +513,7 @@ public sealed class TelemetryPipeline : ILapSink
             FreeTankAtBoxL = stops.Mode == PlanMode.Stops
                 ? cap - Math.Max(0, f.FuelLevel - stops.BoxLapsRemaining * FirstKnown(stops.PlanFuelL, planMean, double.NaN))
                 : double.NaN,
-            GoalStops = stops.GoalStops,
+            GoalStops = stops.GoalStops, GoalIsMinusOne = stops.GoalIsMinusOne,
             IsEstimate = input.Inactive ? _outlookEstimate : flag.TargetIsEstimate,
             Stints = _stint.History,
         };

@@ -15,9 +15,13 @@ public struct OutlookInput
     public bool IsEstimate;
     public StintHistory Stints;
 
-    /// <summary>Feedback 2026-12-22 (D5): the planner's goal (<see cref="StopsState.GoalStops"/>); below 1 (-1 unknown, or
+    /// <summary>Feedback 2026-12-22 (D5): the planner's goal (<see cref="StopsState.GoalStops"/>), read with
+    /// <see cref="GoalIsMinusOne"/>; below 1 (-1 unknown, or
     /// the default 0) the next fill follows P, as before.</summary>
     public int GoalStops;
+
+    /// <summary>Final review 1: the planner's goal at the line is one stop less than the P it saw there.</summary>
+    public bool GoalIsMinusOne;
 }
 
 /// <summary>PRD v3.1 §6: Need, P, P_exato, ALVO_{P−1}, the pit window, the next fill and the stint history. Pure and
@@ -53,8 +57,10 @@ public static class RaceOutlookCalculator
         o.MinusOneTargetL = (usable + (o.Stops - 1) * u) / lr;
         o.MinusOnePct = 100 * (mean - o.MinusOneTargetL) / mean;
         o.MinusOneFeasible = StopsMath.Round2(o.MinusOneTargetL) >= StopsMath.Round2(i.FeasibleMinL);
-        // D5: the planner's goal, never above P (a goal decided before a lighter lap)
-        int goal = i.GoalStops >= 1 ? Math.Min(i.GoalStops, o.Stops) : o.Stops;
+        // D5: the planner's goal, decided at the line, for the P of now (final review 1): P unless the goal is one stop
+        // less, then P − 1, or P when a lighter lap brought P down to it; never fewer stops than P − 1.
+        int goal = i.GoalStops >= 1 && i.GoalIsMinusOne ? Math.Clamp(Math.Max(i.GoalStops, o.Stops - 1), 1, o.Stops) : o.Stops;
+        o.GoalStops = goal;
         o.MinusOneIsGoal = goal == o.Stops - 1;
         if (o.MinusOneFeasible && !double.IsNaN(i.FuelVsTimeB) && !double.IsNaN(i.PitLossS))
         {

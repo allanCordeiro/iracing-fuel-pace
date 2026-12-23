@@ -501,6 +501,7 @@ public class StintPlannerTests
     {
         var (_, s) = DaytonaInStops(lim: 2.4722);
         Assert.Equal(1, s.GoalStops);
+        Assert.True(s.GoalIsMinusOne);
         Assert.Equal((35.54 + 45.5) / 32, s.PlanFuelL, 9); // 2.5325
         Assert.Equal(4 + (int)Math.Floor(35.54 / ((35.54 + 45.5) / 32) - 1), s.BoxLap);
         Assert.Equal(17, s.BoxLap);
@@ -552,11 +553,22 @@ public class StintPlannerTests
         Assert.True(s.Pills.HasFlag(StopsPills.BoxDown));
     }
 
+    [Fact] // final review 3: the window lap only when it asks less of the worse stint than the floor lap
+    public void One_stop_less_keeps_the_floor_lap_when_both_stints_stay_feasible()
+    {
+        // lim 2.30: the box on lap 18 is feasible (35.54 / 15 = 2.369) but leaves stint 2 at 45.5 / 17 = 2.676, no
+        // saving, and asks 10% of stint 1; lap 17 asks 2.539 and 45.5 / 18 = 2.528, about 4% of each.
+        var (_, s) = DaytonaInStops(lim: 2.30);
+        Assert.Equal(1, s.GoalStops);
+        Assert.Equal(17, s.BoxLap);
+    }
+
     [Fact]
     public void Full_stops_when_one_less_is_not_feasible()
     {
         var (_, s) = DaytonaInStops(lim: 2.73);
         Assert.Equal(2, s.GoalStops);
+        Assert.False(s.GoalIsMinusOne);
         Assert.Equal(2.63, s.PlanFuelL, 9);
         Assert.Equal(16, s.BoxLap); // 4 + floor(35.54 / 2.63 − 1)
     }

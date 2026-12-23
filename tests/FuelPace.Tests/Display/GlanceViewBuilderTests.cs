@@ -519,7 +519,7 @@ public class GlanceViewBuilderTests
             BoxLap = 33, GoalStops = goal,
             Outlook = RaceOutlook.None with
             {
-                Available = true, Stops = stops, NeedL = 3.19, LapsToFlag = 3.04, Next = next,
+                Available = true, Stops = stops, GoalStops = goal >= 1 ? goal : stops, NeedL = 3.19, LapsToFlag = 3.04, Next = next,
                 NextLiters = next == NextFill.Liters ? nextL : double.NaN,
             },
         };
@@ -570,6 +570,24 @@ public class GlanceViewBuilderTests
 
         v = Build(LastStop(next: NextFill.Full, goal: -1, stops: 4)); // no goal known: P
         Assert.Equal((sbyte)3, v.NoBoxMore);
+    }
+
+    [Fact] // final review 1: the count follows the outlook's goal for this P, not the planner's from the line
+    public void No_box_line_counts_the_outlook_goal()
+    {
+        var s = LastStop(next: NextFill.Full, goal: 1, stops: 2);
+        s.Stops.Outlook.GoalStops = 2; // P rose to 2 mid-lap with a goal of P decided at the line
+        Assert.Equal((sbyte)1, Build(s).NoBoxMore);
+    }
+
+    [Fact] // final review 2: a box before the window opens is one stop more (the +1 PARADA pill): never ÚLTIMA PARADA
+    public void No_box_line_counts_the_extra_stop()
+    {
+        var s = LastStop(next: NextFill.Full, goal: 1, stops: 1);
+        s.Stops.Pills = StopsPills.ExtraStop;
+        var v = Build(s);
+        Assert.Equal(NoBoxKind.Full, v.NoBox);
+        Assert.Equal((sbyte)1, v.NoBoxMore);
     }
 
     [Fact] // Review Focus 2

@@ -170,6 +170,7 @@ public sealed class StintPlanner
         s.BoxLap = _x;
         s.BoxLapManual = _manual;
         s.GoalStops = _goal;
+        s.GoalIsMinusOne = _minusOne;
         s.PlanFuelL = PlanFuel(in p);
         double lr = Math.Max(0, LapsToBox(in p, _x));
         s.BoxLapsRemaining = Capped(in p, lr);
@@ -301,20 +302,31 @@ public sealed class StintPlanner
     private double PlanFuel(in PlannerInput p) => _minusOne ? _minusOneFuel : p.PlanMeanL;
 
     /// <summary>§4.3: the largest X the tank covers at the plan's c (D3), X = LapAtual + floor(dá − (pit entry − LapDistPct)).
-    /// With the goal P − 1 the box goes to the window opening for P − 1 stops, the lap after (ceil), when that lap is
-    /// feasible and before the flag: boxing a fraction of a lap early leaves fuel the full tank cannot keep, and the goal
-    /// would be lost (the Daytona replay, 2026-12-22).</summary>
+    /// With the goal P − 1 the box goes to the lap after (ceil), the window opening for P − 1 stops, when that lap is
+    /// feasible, before the flag and asks less of the worse of the two stints (final review 3): boxing a fraction of a
+    /// lap early can leave fuel the full tank cannot keep, and the goal would be lost (the Daytona replay, 2026-12-22),
+    /// but the window lap must not put all the saving on this stint when the floor lap keeps both within the limit.</summary>
     private void SetAuto(in PlannerInput p)
     {
         double da = (p.FuelL - p.ReserveL) / PlanFuel(in p), left = da - (PitEntry(in p) - p.LapDistPct);
-        int x = p.Lap + StopsMath.Floor(left);
+        int x = Math.Max(MinBoxLap(in p), p.Lap + StopsMath.Floor(left));
         if (_minusOne)
         {
             int up = p.Lap + StopsMath.Ceil(left);
-            if (up > x && !PastTheFlag(in p, LapsToBox(in p, up)) && Feasible(in p, up)) x = up;
+            if (up > x && !PastTheFlag(in p, LapsToBox(in p, up)) && Feasible(in p, up)
+                && StopsMath.Round2(WorseStint(in p, up, _goal)) > StopsMath.Round2(WorseStint(in p, x, _goal))) x = up;
         }
-        _x = Math.Max(MinBoxLap(in p), x);
+        _x = x;
         _manual = false;
+    }
+
+    /// <summary>Final review 3: the lower of the two targets a box on lap <paramref name="x"/> asks for: this stint's
+    /// (C − res) / Lr_stint and the next stints' <paramref name="after"/> × U over the laps left after the box.</summary>
+    private static double WorseStint(in PlannerInput p, int x, int after)
+    {
+        double toBox = LapsToBox(in p, x), rest = p.LapsToFlag - toBox;
+        double stint = (p.FuelL - p.ReserveL) / Capped(in p, toBox);
+        return rest <= 0 ? stint : Math.Min(stint, after * p.UsableTankL / rest);
     }
 
     /// <summary>±1 one lap at a time: +1 only while the new target is still ≥ the feasible limit and the new box lap comes

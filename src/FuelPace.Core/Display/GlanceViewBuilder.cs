@@ -129,7 +129,9 @@ public static class GlanceViewBuilder
         ref readonly var o = ref s.Stops.Outlook;
         if (stops && state is (SignalState.Blue or SignalState.Red) && o.Available && o.Stops >= 1 && o.Next != NextFill.None)
         {
-            int goal = s.Stops.GoalStops >= 1 ? Math.Min(s.Stops.GoalStops, o.Stops) : o.Stops;
+            // the outlook's goal for this P (final review 1); a box before the window opens is one stop more (+1 PARADA)
+            int goal = o.GoalStops >= 1 ? o.GoalStops : o.Stops;
+            if ((s.Stops.Pills & StopsPills.ExtraStop) != 0) goal++;
             v.NoBoxMore = (sbyte)Math.Clamp(goal - 1, 0, 99);
             if (o.Next == NextFill.Liters && !double.IsNaN(o.NextLiters))
             {

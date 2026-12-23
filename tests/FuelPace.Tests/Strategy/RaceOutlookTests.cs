@@ -167,13 +167,42 @@ public class RaceOutlookTests
     }
 
     /// <summary>Daytona: res 0.5, U 45.5, MÉD 2.63, lim 2.4722, margin 1, free tank at the box 43, on the line.</summary>
-    static OutlookInput Daytona(double fuelL, double lapsToFlag, int goalStops, double meanL = 2.63) => new()
+    static OutlookInput Daytona(double fuelL, double lapsToFlag, int goalStops, double meanL = 2.63, bool? minusOne = null) => new()
     {
         FuelL = fuelL, ReserveL = 0.5, UsableTankL = 45.5, LapsToFlag = lapsToFlag, MeanL = meanL, LapDistPct = 0,
         FeasibleMinL = 2.4722, FuelVsTimeB = double.NaN, PitLossS = double.NaN, SplashMarginLaps = 1,
         FreeTankAtBoxL = 43, PitLaneLossS = double.NaN, PitServiceS = double.NaN, RefuelLps = double.NaN,
         Stints = StintHistory.None, GoalStops = goalStops,
+        // the planner's goal at the line: one stop less than the P it saw there (by default, the goal below this P)
+        GoalIsMinusOne = minusOne ?? goalStops == StintPlanner.StopsFor(fuelL - 0.5, lapsToFlag, meanL, 45.5) - 1,
     };
+
+    [Fact] // final review 1: a goal decided at the line with P 1 is no META when a heavier lap makes P 2 mid-lap
+    public void A_goal_decided_at_a_lower_p_follows_the_new_p()
+    {
+        var o = RaceOutlookCalculator.Compute(Daytona(36.04, 32, goalStops: 1, minusOne: false));
+        Assert.Equal(2, o.Stops);
+        Assert.Equal(2, o.GoalStops);
+        Assert.False(o.MinusOneIsGoal);
+    }
+
+    [Fact] // final review 1: one stop less stays one less than the P of now, never fewer stops than P − 1
+    public void A_minus_one_goal_follows_a_higher_p()
+    {
+        var o = RaceOutlookCalculator.Compute(Daytona(20, 45, goalStops: 1, minusOne: true)); // 45 × 2.63 − 19.5 = 98.85: P 3 now
+        Assert.Equal(3, o.Stops);
+        Assert.Equal(2, o.GoalStops);
+        Assert.True(o.MinusOneIsGoal);
+    }
+
+    [Fact] // final review 1: a lighter lap that brings P down to the goal leaves the goal at P, no META
+    public void A_minus_one_goal_at_a_lower_p_is_p()
+    {
+        var o = RaceOutlookCalculator.Compute(Daytona(36.04, 32, goalStops: 2, minusOne: true)); // the line saw P 3
+        Assert.Equal(2, o.Stops);
+        Assert.Equal(2, o.GoalStops);
+        Assert.False(o.MinusOneIsGoal);
+    }
 
     [Fact] // D5: the next fill follows the planner's goal, and L2 says the plan is already one stop less
     public void Next_fill_follows_the_goal()
