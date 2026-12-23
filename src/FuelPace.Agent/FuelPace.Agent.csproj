@@ -33,6 +33,12 @@
     <PackageReference Include="Vortice.Direct2D1" Version="3.8.3" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <PackageReference Include="Vortice.DirectComposition" Version="3.8.3" />
+    <!-- PRD v3.1 §7.2 / DP6: the wheel buttons, read-only and non-exclusive (Input/WheelButtonReader.cs). -->
+    <PackageReference Include="Vortice.DirectInput" Version="3.8.3" />
     <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The wheel reader's device seam (IWheelBackend) is internal: its behaviour tests run on Windows CI. -->
+    <InternalsVisibleTo Include="FuelPace.Windows.Tests" />
   </ItemGroup>
 </Project>

@@ -64,8 +64,12 @@ public sealed class SettingsStore(string rootDir)
                     s = s with { SchemaVersion = AppSettings.CurrentSchemaVersion };
                     LastLoadMigratedFrom = version;
                     // Only a file that was read fine gets here, so nothing unread is overwritten. If the write fails the
-                    // settings are still right in memory and the next load migrates again.
-                    try { Save(s); }
+                    // settings are still right in memory and the next load migrates again. The old file is kept as .bak first.
+                    try
+                    {
+                        File.Copy(_path, _path + ".bak", overwrite: true);
+                        Save(s);
+                    }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
                 }
                 return s;

@@ -1,3 +1,4 @@
+using FuelPace.Core.Race;
 using System.Text;
 using System.Text.Json;
 using FuelPace.Core.Capture;
@@ -122,6 +123,61 @@ public sealed class ProfileStore
         }
     }
 
+    /// <summary>
+    /// PRD v3.1 §9, I/O thread: stores the learned pit values (<see cref="LearnedPit"/>) in the profile of
+    /// <paramref name="key"/> (<see cref="SessionInfo.ProfileKey"/>, <c>{car}__{track}</c>); a null value leaves the stored
+    /// one as it is. Captures and baseline are written back as read. Returns the saved document (the pipeline installs it in
+    /// the session context), or null when nothing was saved: no profile on disk yet (the first capture creates it), a
+    /// corrupt one (quarantined) or a newer-schema one (left untouched), or a failed write (logged with
+    /// <see cref="DiagEvent.ProfileSaveFailed"/>). Never throws.
+    /// </summary>
+    public ProfileDocument? UpdateLearned(string key, in LearnedPit learned)
+    {
+        // The key joins the raw car path and track name with "__"; car paths never hold it, so the first one splits them.
+        int cut = key.IndexOf("__", StringComparison.Ordinal);
+        if (cut < 0) return null;
+        return UpdateLearnedAt(PathFor(key[..cut], key[(cut + 2)..]), null, learned);
+    }
+
+    /// <summary>Same as the key overload, but a missing profile is created from <paramref name="info"/> (as
+    /// <see cref="AppendCapture"/> does), so a first-ever session keeps what it learned.</summary>
+    public ProfileDocument? UpdateLearned(SessionInfo info, in LearnedPit learned) =>
+        UpdateLearnedAt(PathFor(info.CarPath, info.TrackName), info, learned);
+
+    private ProfileDocument? UpdateLearnedAt(string path, SessionInfo? createFrom, LearnedPit learned)
+    {
+        try
+        {
+            var state = TryLoad(path, out var doc);
+            if (state == LoadResult.Missing && createFrom is not null) doc = ProfileDocument.CreateFor(createFrom);
+            else if (state != LoadResult.Loaded) return null;
+            if (learned.EntryPct is { } e)
+            {
+                doc!.PitEntryPct = e;
+                doc.PitEntryRule = ProfileDocument.CurrentPitEntryRule;
+            }
+            if (learned.LossSec is { } l) doc!.PitLossSec = l;
+            if (learned.LaneLossSec is { } ln) doc!.PitLaneLossSec = ln;
+            if (learned.ServiceSec is { } sv) doc!.PitServiceSec = sv;
+            if (learned.RefuelLps is { } r) doc!.RefuelRateLps = r;
+            try
+            {
+                Write(path, doc!);
+            }
+            catch (Exception ex)
+            {
+                SaveFailed(path, doc!.Captures.Count, CountValid(doc), ex);
+                return null;
+            }
+            return doc;
+        }
+        catch (Exception ex)
+        {
+            _log.Text(DiagLevel.Error, "storage", $"learned pit values not saved, {Path.GetFileName(path)} unreadable: {ex.Message}");
+            return null;
+        }
+    }
+
     private string ReadText(string path) => AtomicFile.Retry(() => _readOnce(path));
 
     private enum LoadResult { Missing, Loaded, Corrupt, NewerSchema }
@@ -144,6 +200,7 @@ public sealed class ProfileStore
                 ?? throw new JsonException("document is null");
             Validate(loaded);
             DropOffTrackReason(loaded, path);
+            DropOldPitEntry(loaded, path);
             doc = loaded;
             _log.Text(DiagLevel.Debug, "storage", "loaded " + Path.GetFileName(path));
             return LoadResult.Loaded;
@@ -180,6 +237,17 @@ public sealed class ProfileStore
         ProfileOperations.RecomputeBaseline(doc, DateTimeOffset.UtcNow);
         _log.Text(DiagLevel.Info, "storage",
             $"{Path.GetFileName(path)}: dropped the old offtrack reason from {changed} lap(s); baseline now {doc.Baseline?.ValidLaps ?? 0} valid lap(s)");
+    }
+
+    /// <summary>Feedback 2026-12-19: an entry saved before <see cref="ProfileDocument.CurrentPitEntryRule"/> may be the pit
+    /// stall. Dropped (the planner uses the line until the next stop teaches it again); the next save persists it.</summary>
+    private void DropOldPitEntry(ProfileDocument doc, string path)
+    {
+        if (doc.PitEntryPct is not { } old || doc.PitEntryRule >= ProfileDocument.CurrentPitEntryRule) return;
+        doc.PitEntryPct = null;
+        doc.PitEntryRule = null;
+        _log.Text(DiagLevel.Info, "storage", string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{Path.GetFileName(path)}: dropped the pit entry {old:F4} learned by an older build; the next stop learns it again"));
     }
 
     /// <summary><c>required</c> only checks presence; a <c>null</c> where the code dereferences is corruption too.</summary>

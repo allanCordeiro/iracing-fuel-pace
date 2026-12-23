@@ -131,7 +131,7 @@ public sealed class SettingsScreenshotTests
             Assert.Equal(2, vm.Profiles.Captures.Count);
             vm.Profiles.Captures[1].ApagarCommand.Execute(null); // the confirmation bar shows
             var px = Render(vm, "perfis");
-            AssertChrome(px, 2);
+            AssertChrome(px, 4); // v3.1: "Provas com paradas" and "Botões" come before it
         });
     }
 
@@ -146,7 +146,7 @@ public sealed class SettingsScreenshotTests
             vm.Diagnostics.GerarPacoteCommand.Execute(null);
             conn.Raise(new BundleCreated(@"D:\Desktop\FuelPace-diag-20261110-201500.zip"));
             var px = Render(vm, "diagnostico");
-            AssertChrome(px, 3);
+            AssertChrome(px, 5);
         });
     }
 

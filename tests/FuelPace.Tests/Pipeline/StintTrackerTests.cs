@@ -29,6 +29,26 @@ public class StintTrackerTests
     static void Complete(StintTracker s, CompletedLap lap) => s.OnLapCompleted(in lap);
 
     [Fact]
+    public void Valid_laps_skip_laps_with_reasons()   // feedback 2026-12-22 (D1)
+    {
+        var s = new StintTracker(5);
+        Drive(s, 0, 100);
+        Complete(s, Lap(0, 80, 2.4, 80));
+        Complete(s, Lap(80, 160, 2.5, 81));
+        Complete(s, Lap(160, 240, 2.9, 95, LapReasons.Incident));
+        Complete(s, Lap(240, 320, 2.3, 79));
+        Assert.Equal(3, s.ValidLaps);
+        Assert.Equal(4, s.LapsDone);
+
+        Drive(s, 330, 92, pit: true);
+        Drive(s, 340, 92, pit: false); // pit exit: new stint
+        Assert.Equal(0, s.ValidLaps);
+
+        s.Reset();
+        Assert.Equal(0, s.ValidLaps);
+    }
+
+    [Fact]
     public void Stint_mean_resets_after_pit_exit()
     {
         var s = new StintTracker(5);

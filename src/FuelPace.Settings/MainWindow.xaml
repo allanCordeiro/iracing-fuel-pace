@@ -110,6 +110,10 @@
                                            Visibility="{Binding DataContext.SelectedSection, RelativeSource={RelativeSource AncestorType=DockPanel}, Converter={StaticResource SectionVisible}, ConverterParameter=Captura}" />
                         <views:OverlayPage DataContext="{Binding Overlay}"
                                            Visibility="{Binding DataContext.SelectedSection, RelativeSource={RelativeSource AncestorType=DockPanel}, Converter={StaticResource SectionVisible}, ConverterParameter='Overlay e cálculo'}" />
+                        <views:StopsPage DataContext="{Binding Stops}"
+                                         Visibility="{Binding DataContext.SelectedSection, RelativeSource={RelativeSource AncestorType=DockPanel}, Converter={StaticResource SectionVisible}, ConverterParameter='Provas com paradas'}" />
+                        <views:ButtonsPage DataContext="{Binding Buttons}"
+                                           Visibility="{Binding DataContext.SelectedSection, RelativeSource={RelativeSource AncestorType=DockPanel}, Converter={StaticResource SectionVisible}, ConverterParameter=Botões}" />
                         <views:ProfilesPage DataContext="{Binding Profiles}"
                                             Visibility="{Binding DataContext.SelectedSection, RelativeSource={RelativeSource AncestorType=DockPanel}, Converter={StaticResource SectionVisible}, ConverterParameter=Perfis}" />
                         <views:DiagnosticsPage DataContext="{Binding Diagnostics}"

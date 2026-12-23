@@ -26,6 +26,14 @@ public static class GlanceTheme
     public static readonly Rgba MarkerBlue = Rgba.Hex(0x6AAEFF);
     public static readonly Rgba MarkerRed = Rgba.Hex(0xFF7A7A);
 
+    // PRD v3.1 §5.1: the BOX chip (neutral, amber, red)
+    public static readonly Rgba BoxNeutralBg = Rgba.From(255, 255, 255, 0.14);
+    public static readonly Rgba BoxNeutralFg = Rgba.Hex(0xD5DAE0);
+    public static readonly Rgba BoxAmberBg = Rgba.Hex(0xD4901F);
+    public static readonly Rgba BoxAmberFg = Rgba.Hex(0x0E1013);
+    public static readonly Rgba BoxRedBg = Rgba.Hex(0xC7362F);
+    public static readonly Rgba BoxRedFg = Rgba.Hex(0xF2F4F7);
+
     // Edit-mode chrome (same as v2.1)
     public static readonly Rgba Accent = Rgba.Hex(0x1E6BD6);
     public static readonly Rgba ChromeText = Rgba.Hex(0xE3E7EC);

@@ -8,6 +8,9 @@ namespace FuelPace.Core.Strategy;
 /// </summary>
 public static class FuelStrategyEngine
 {
+    /// <summary>Feedback 2026-12-22 (D1): the valid laps a stint needs before its mean sets the feasible limit.</summary>
+    public const int RaceMeanMinLaps = 3;
+
     public static OverlayState Compute(in StrategyInput input, Baseline? baseline, StrategyConfig cfg, ref SignalHysteresis hysteresis)
     {
         var laps = default(TimedLapsHold); // no history: the plain formulas
@@ -61,6 +64,10 @@ public static class FuelStrategyEngine
         else
         {
             feasible = Math.Min(baseline.FuelMeanL * (1 - cfg.MaxSavingFraction), baseline.FuelMinL);
+            // Feedback 2026-12-22 (D1): the race's own laps loosen the limit (never tighten it); the previous stint
+            // stands in until this one has RaceMeanMinLaps valid laps.
+            double raceMean = input.StintValidLaps >= RaceMeanMinLaps ? input.StintMeanL : input.PreviousStintMeanL;
+            if (raceMean > 0) feasible = Math.Min(feasible, raceMean * (1 - cfg.MaxSavingFraction));
             s.FeasibleMinL = feasible;
             if (double.IsNaN(target) || double.IsNaN(refL))
                 raw = SignalState.NoTarget;
@@ -73,8 +80,10 @@ public static class FuelStrategyEngine
         if (raw != SignalState.NoTarget && !double.IsNaN(target))
         {
             s.TargetL = target;
-            // Ruling R10: "~" means the target rests on the frozen leader pace, i.e. the auto timed-race projection only.
-            s.TargetIsEstimate = input.Caution && input.Race == RaceKind.Time && cfg.Mode == LapsMode.Auto && !input.LeaderFinished;
+            // Ruling R10: "~" means the target rests on the frozen leader pace, i.e. the auto timed-race projection only
+            // (PRD v3.1: not the stops planner's Lr_stint, a display flag, no formula).
+            s.TargetIsEstimate = input.Caution && input.Race == RaceKind.Time && cfg.Mode == LapsMode.Auto && !input.LeaderFinished
+                && double.IsNaN(input.LapsRemainingOverride);
         }
 
         var displayed = hysteresis.Apply(raw, input.SessionTime);
@@ -100,6 +109,8 @@ public static class FuelStrategyEngine
             return LapsRemainingCalculator.Stint(cfg.StintLaps, i.StintLapsDone, i.LapDistPct);
         // Feedback 2026-11-14: I took the flag; what is left is the cool-down lap.
         if (i.IFinished) return 0;
+        // PRD v3.1 §4.3 / DP1: the stops planner chose the L_rest (laps to the box lap); not a new formula.
+        if (!double.IsNaN(i.LapsRemainingOverride)) return i.LapsRemainingOverride;
 
         switch (i.Race)
         {

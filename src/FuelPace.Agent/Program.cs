@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime;
+using FuelPace.Agent.Input;
 using FuelPace.Agent.Live;
 using FuelPace.Agent.Overlay;
 using FuelPace.Agent.Tray;
@@ -87,8 +88,12 @@ internal static class Program
         overlay.DpiChanged += monitors.Recheck; // the overlay's own monitor (the message window hears only the primary)
         var hotkeys = new Hotkeys(window, HostLog);
         using var tray = new TrayIcon(window, HostLog);
+        // PRD v3.1 §7.2 / DP6: read-only, non-exclusive, on its own thread; the host starts and stops it. DirectInput's
+        // cooperative level needs a top-level window of this process: the hidden message window is one.
+        using var wheel = new WheelButtonReader(window.Handle, HostLog);
+        window.AddHook(DeviceChangeHook(wheel)); // a hidden top-level window hears the WM_DEVICECHANGE broadcast
         var host = hostRef = new AgentHost(options, sources, overlay, window, hotkeys, tray, monitors,
-            new SystemServices(), new DWriteTextMeasurer(fonts), TimeProvider.System);
+            new SystemServices(), new DWriteTextMeasurer(fonts), TimeProvider.System, wheel);
         window.SessionEnding += () =>
         {
             // Off the UI thread so the wait is bounded; EndSession waits for nothing the UI thread would have to run (it
@@ -116,6 +121,19 @@ internal static class Program
         if (host.Completion.IsFaulted) exitCode = 1;
         return exitCode;
     }
+
+    private const uint WM_DEVICECHANGE = 0x0219;
+    private const nuint DBT_DEVNODES_CHANGED = 0x0007;
+
+    /// <summary>A controller plugged in or out: the wheel reader lists the devices again (never on a timer: DirectInput's
+    /// enumeration probes every controller). The message is left to the default handling.</summary>
+    private static MessageWindow.MessageHook DeviceChangeHook(WheelButtonReader wheel) =>
+        (uint msg, nuint wParam, nint lParam, out nint result) =>
+        {
+            result = 0;
+            if (msg == WM_DEVICECHANGE && wParam == DBT_DEVNODES_CHANGED) wheel.DevicesChanged();
+            return false;
+        };
 
     /// <summary>Review Focus 4: the running Agent opens the Settings window; this one just leaves.</summary>
     private static async Task AskFirstInstanceAsync(string pipeName)

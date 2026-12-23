@@ -18,4 +18,7 @@ public struct OverlayState
     public int RecValid, RecTotal;
     /// <summary>The §7.5 insight as values, for the <c>InsightChanged</c> diagnostic (the v3 overlay has no insight line).</summary>
     public Insight Insight;
+
+    /// <summary>PRD v3.1: the stops planner and the race outlook. The engine leaves it at <c>default</c>; the pipeline fills it.</summary>
+    public StopsState Stops;
 }

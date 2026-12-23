@@ -13,6 +13,9 @@ public sealed class IpcServerContext
 
     public int ClientId => _client.Id;
 
+    /// <summary>Cancelled when this client disconnects (or the server stops): state kept for a client can be dropped.</summary>
+    public CancellationToken Disconnected => _client.Closed;
+
     /// <summary>Queues a message for this client only. Never blocks; a client whose queue overflows is disconnected.</summary>
     public ValueTask ReplyAsync(IpcMessage m)
     {
@@ -145,6 +148,9 @@ public sealed class IpcServer : IDisposable
         int _closed;
 
         public int Id { get; }
+
+        /// <summary>Cancelled by <see cref="Close"/>; a copy taken at construction, valid after the source is disposed.</summary>
+        public CancellationToken Closed => _ct;
 
         public Client(IpcServer server, NamedPipeServerStream pipe, int id)
         {
