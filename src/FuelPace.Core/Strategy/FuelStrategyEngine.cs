@@ -8,6 +8,9 @@ namespace FuelPace.Core.Strategy;
 /// </summary>
 public static class FuelStrategyEngine
 {
+    /// <summary>Feedback 2026-12-22 (D1): the valid laps a stint needs before its mean sets the feasible limit.</summary>
+    public const int RaceMeanMinLaps = 3;
+
     public static OverlayState Compute(in StrategyInput input, Baseline? baseline, StrategyConfig cfg, ref SignalHysteresis hysteresis)
     {
         var laps = default(TimedLapsHold); // no history: the plain formulas
@@ -61,6 +64,10 @@ public static class FuelStrategyEngine
         else
         {
             feasible = Math.Min(baseline.FuelMeanL * (1 - cfg.MaxSavingFraction), baseline.FuelMinL);
+            // Feedback 2026-12-22 (D1): the race's own laps loosen the limit (never tighten it); the previous stint
+            // stands in until this one has RaceMeanMinLaps valid laps.
+            double raceMean = input.StintValidLaps >= RaceMeanMinLaps ? input.StintMeanL : input.PreviousStintMeanL;
+            if (raceMean > 0) feasible = Math.Min(feasible, raceMean * (1 - cfg.MaxSavingFraction));
             s.FeasibleMinL = feasible;
             if (double.IsNaN(target) || double.IsNaN(refL))
                 raw = SignalState.NoTarget;

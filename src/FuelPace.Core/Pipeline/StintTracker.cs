@@ -121,6 +121,9 @@ public sealed class StintTracker
     /// <summary>Laps (valid or not) completed since the stint started.</summary>
     public int LapsDone { get; private set; }
 
+    /// <summary>Feedback 2026-12-22 (D1): the laps of the stint with no reason, the ones that enter the mean.</summary>
+    public int ValidLaps => _stintValid;
+
     public void Update(in TelemetryFrame f)
     {
         if (!_started)

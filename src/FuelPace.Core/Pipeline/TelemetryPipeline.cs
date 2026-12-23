@@ -391,6 +391,8 @@ public sealed class TelemetryPipeline : ILapSink
             StintMeanL = _stint.MeanFuelL,
             StintMeanLapS = _stint.MeanLapS,
             StintLapsDone = _stint.LapsDone,
+            StintValidLaps = _stint.ValidLaps,
+            PreviousStintMeanL = _stint.PreviousStintMeanL,
             SessionTimeRemain = PlausibleTimeRemain(f.SessionTimeRemain, f.SessionTime, session),
             SessionLapsRemainEx = f.SessionLapsRemainEx,
             LeaderPaceS = leader.PaceS,

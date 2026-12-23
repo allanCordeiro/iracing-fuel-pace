@@ -88,6 +88,55 @@ public class FuelStrategyEngineTests
         Assert.Equal(InsightKind.StopRequired, s.Insight.Kind); Assert.Equal(1.8, Math.Round(s.Insight.A, 1));
     }
 
+    // ---- Feedback 2026-12-22 (D1): the feasible limit follows the race ----
+
+    /// <summary>Daytona's practice: mean 2.90, min 2.86 (s 0.06 → limit 2.726).</summary>
+    static readonly Baseline Daytona = FixtureBaseline with { FuelMeanL = 2.90, FuelMinL = 2.86, FuelStdL = 0.05 };
+
+    static StrategyInput DaytonaRace(double stintMeanL, int validLaps, double previousStintMeanL)
+    {
+        var i = Input.LapsRace(36.04, 14, 2.60);
+        i.StintMeanL = stintMeanL;
+        i.StintValidLaps = validLaps;
+        i.PreviousStintMeanL = previousStintMeanL;
+        return i;
+    }
+
+    [Fact]
+    public void Feasible_limit_follows_the_race_after_three_valid_laps()
+    {
+        var s = Run(DaytonaRace(2.63, 3, double.NaN), Daytona, Default);
+        Assert.Equal(2.63 * 0.94, s.FeasibleMinL, 9);
+
+        s = Run(DaytonaRace(2.63, 2, double.NaN), Daytona, Default);
+        Assert.Equal(2.90 * 0.94, s.FeasibleMinL, 9);
+    }
+
+    [Fact]
+    public void Feasible_limit_uses_the_previous_stint_until_three_valid_laps()
+    {
+        var s = Run(DaytonaRace(double.NaN, 1, 2.55), Daytona, Default);
+        Assert.Equal(2.55 * 0.94, s.FeasibleMinL, 9);
+    }
+
+    [Fact]
+    public void Feasible_limit_never_rises_with_a_heavier_race()
+    {
+        var s = Run(DaytonaRace(3.20, 5, 3.10), Daytona, Default);
+        Assert.Equal(2.90 * 0.94, s.FeasibleMinL, 9);
+    }
+
+    [Fact]
+    public void Daytona_one_stop_target_is_feasible_with_the_race_limit()
+    {
+        // 35.54 usable over 13.83 laps = 2.57 L/v: under the practice limit (2.726), within the race's (2.4722).
+        var i = DaytonaRace(2.63, 3, double.NaN);
+        i.LapsRemainingOverride = 35.54 / 2.57;
+        var s = Run(i, Daytona, Default);
+        Assert.NotEqual(SignalState.NotFeasible, s.State);
+        Assert.True(s.State is SignalState.Blue or SignalState.Red);
+    }
+
     // ---- Criterion 4 ----
 
     [Theory]
